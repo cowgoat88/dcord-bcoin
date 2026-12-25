@@ -47,7 +47,7 @@
   // ---------- state ----------
   const done = store.get('gdone') || {};
   let o = null, prev = null, first = null, level = null, preset = 2, view = 'sky', tool = 'probe', rate = still ? 0 : 6, lastRate = 6, dials = { ...BASE }, flat = false;
-  let lon0 = -1.15, lat0 = 0.35, zoom = 1, vx = 0, vy = 0, spot = { lat: 26 / D, lon: -78 / D }, tag = 0, hints = 0, held = 0, began = 0, days = 0, won = false, base = {}, seen = null, shown = true, brush = null, booted = false;
+  let lon0 = -1.15, lat0 = 0.35, zoom = 1, vx = 0, vy = 0, spot = { lat: 26 / D, lon: -78 / D }, tag = 0, hints = 0, held = 0, began = 0, days = 0, won = false, base = {}, seen = null, shown = true, brush = null, booted = false, cloudy = store.get('clouds') ?? 1;
   const land = GlobeSim.unpack(E.land);
 
   // ---------- model runner ----------
@@ -70,7 +70,7 @@
     $('levels').innerHTML = `<button data-l="" aria-pressed="${!level}">Free play</button>` + MS.map(m => `<button data-l="${m.id}" aria-pressed="${level === m}">${m.title}${done[m.id] ? ` <span aria-label="${done[m.id]} of 3 stars">${'★'.repeat(done[m.id])}</span>` : ''}</button>`).join('');
     const allowed = TOOLS.filter(t => !level || t[0] === 'probe' || (level.tools || []).includes(t[0])); group('tools', allowed, 'tool'); $('tools').hidden = allowed.length < 2;
     pick('views', 'view', view); pick('speeds', 'rate', rate); pick('tools', 'tool', tool); $('flat').setAttribute('aria-pressed', flat);
-    const v = VIEWS[view]; $('scale').hidden = !v.stops;
+    const v = VIEWS[view]; $('scale').hidden = !v.stops; $('cloudwrap').hidden = view !== 'sky'; $('clouds').value = cloudy * 100;
     if (v.stops) { $('sname').textContent = typeof v.title === 'function' ? v.title() : v.title; $('sbar').style.background = `linear-gradient(90deg,${v.stops})`; const e = v.ends(); $('sends').innerHTML = `<span>${e[0]}</span><span>${e[1]}</span>`; }
     $('goal').hidden = $('taskbtns').hidden = !level; $('presetwrap').hidden = !!level; $('reset').hidden = !!level; $('preset').value = preset;
     $('ttl').textContent = level ? level.title : 'Free play';
@@ -96,6 +96,7 @@
   $('reset').addEventListener('click', () => { if (PRESETS[preset][1] === undefined || Object.keys(PRESETS[preset][2]).length) preset = 2; load(''); });
   $('preset').addEventListener('change', e => { preset = +e.target.value; load(''); });
   $('restart').addEventListener('click', () => load(level.id)); $('hintbtn').addEventListener('click', () => { hints++; showControls(); });
+  $('clouds').addEventListener('input', e => { cloudy = e.target.value / 100; store.set('clouds', cloudy); fresh = true; });
   $('flat').addEventListener('click', () => { flat = !flat; zoom = 1; if (flat) lat0 = 0; showControls(); });
   const doZoom = f => { zoom = clamp(zoom * f, flat ? 1 : 0.8, 6); }; $('in').addEventListener('click', () => doZoom(1.35)); $('out').addEventListener('click', () => doZoom(1 / 1.35));
 
@@ -141,7 +142,7 @@
   // ---------- shader ----------
   const VS = '#version 300 es\nin vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
   const FS = `#version 300 es
-precision highp float;out vec4 col;uniform vec2 res;uniform float R,lat0,lon0,time,flatMap,mode,lo,hi,line,seaOnly;uniform vec3 sun;uniform sampler2D baseT,A,B,lut;
+precision highp float;out vec4 col;uniform vec2 res;uniform float R,lat0,lon0,time,flatMap,mode,lo,hi,line,seaOnly,cloudy;uniform vec3 sun;uniform sampler2D baseT,A,B,lut;
 const float PI=3.14159265;
 float h3(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);return fract((p.x+p.y)*p.z);}
 float vn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}
@@ -157,14 +158,14 @@ void main(){vec2 q=(gl_FragCoord.xy-res*.5)/R;float rim=1.,edge=1.;vec2 ll;
  float lod=max(0.,log2(1024./(6.283*R)));vec4 b=textureLod(baseT,uv,lod);vec4 a=cub(A,uv),d=cub(B,uv);
  float up=dot(n,sun),dayl=smoothstep(-.12,.22,up);
  vec3 c=b.rgb;float shore=lod<.5?cubS(baseT,uv,vec2(1024.,512.)).a:b.a;
- float sn=smoothstep(2.,14.,d.g)*step(.5,b.a);c=mix(c,vec3(.95,.97,1.),sn*.92);
+ float sn=0.;if(b.a>.5&&d.g>.8)sn=smoothstep(2.,16.,d.g+(fbm(n*45.)-.48)*min(d.g,30.)*2.2);c=mix(c,vec3(.95,.97,1.),sn*.92);
  float ic=smoothstep(.25,.65,d.r+(vn(n*60.)-.5)*.35)*(1.-step(.5,b.a));c=mix(c,vec3(.86,.93,.97),ic*.95);
  if(mode<.5){
   vec2 w=d.ba;vec3 east=vec3(-sin(ll.x),cos(ll.x),0.),nor=vec3(-sin(ll.y)*cos(ll.x),-sin(ll.y)*sin(ll.x),cos(ll.y));vec3 fl=(east*w.x+nor*w.y)*.011;
   float t1=fract(time),t2=fract(time+.5);float n1=fbm((n-fl*t1)*vec3(13.,13.,19.)+floor(time)*3.7),n2=fbm((n-fl*t2)*vec3(13.,13.,19.)+floor(time+.5)*3.7+50.);
   float ns=mix(n2,n1,1.-abs(2.*t1-1.));
-  float cl=a.g*.85+a.b*.35;float k=smoothstep(.52,1.02,cl*.95+(ns-.48)*1.7);float thick=clamp(a.b*.6+a.a*.035,0.,1.);
-  float spec=b.a<.5?pow(max(0.,1.-abs(up-rim)*1.3),8.)*.10*dayl*(1.-ic):0.;c+=spec;
+  float thick=clamp(a.b*.45+a.a*.05,0.,1.);float k=smoothstep(.5,1.,a.g+(ns-.48)*1.9)*(.72+.28*thick)*cloudy;
+  float spec=b.a<.5?pow(max(0.,dot(n,normalize(sph(vec2(lon0,lat0))+sun))),50.)*.22*dayl*(1.-ic)*(1.-flatMap):0.;c+=spec;
   vec3 night=c*vec3(.24,.32,.48)+vec3(.012,.02,.04);vec3 day=c*(.62+.55*clamp(up,0.,1.));vec3 g=mix(night,day,dayl);
   vec3 wh=mix(vec3(.30,.36,.48),mix(vec3(.80,.84,.89),vec3(1.),thick)*(.72+.34*clamp(up,0.,1.)),dayl);
   c=mix(g,wh,k*.93);
@@ -198,7 +199,7 @@ void main(){vec2 q=(gl_FragCoord.xy-res*.5)/R;float rim=1.,edge=1.;vec2 ll;
   function setupGL() {
     if (!gl) return false; const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(x)); return x; };
     const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(p); gl.useProgram(p); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.bindAttribLocation(p, 0, 'p'); gl.vertexAttribPointer(gl.getAttribLocation(p, 'p'), 2, gl.FLOAT, false, 0, 0);
-    for (const n of ['res', 'R', 'lat0', 'lon0', 'time', 'flatMap', 'mode', 'lo', 'hi', 'line', 'seaOnly', 'sun', 'baseT', 'A', 'B', 'lut']) U[n] = gl.getUniformLocation(p, n);
+    for (const n of ['res', 'R', 'lat0', 'lon0', 'time', 'flatMap', 'mode', 'lo', 'hi', 'line', 'seaOnly', 'cloudy', 'sun', 'baseT', 'A', 'B', 'lut']) U[n] = gl.getUniformLocation(p, n);
     const tex = (u, f) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + u); gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, f); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); return t; };
     tex(0, gl.LINEAR_MIPMAP_LINEAR); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, baseMap.w, baseMap.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, baseMap.px); gl.generateMipmap(gl.TEXTURE_2D);
     texA = tex(1, gl.LINEAR); texB = tex(2, gl.LINEAR); texL = tex(3, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -209,13 +210,13 @@ void main(){vec2 q=(gl_FragCoord.xy-res*.5)/R;float rim=1.,edge=1.;vec2 ll;
   const value = (v, c) => v.f ? o[v.f][c] : Math.hypot(o[v.wind[0]][c], o[v.wind[1]][c]);
   function upload() {
     const v = VIEWS[view], q = v.stops;
-    for (let c = 0; c < N; c++) { const a = c * 4; bufA[a] = q ? value(v, c) : 0; bufA[a + 1] = o.cloud[c]; bufA[a + 2] = o.cloudHi[c]; bufA[a + 3] = o.rain[c]; bufB[a] = o.ice[c]; bufB[a + 1] = o.snow[c]; bufB[a + 2] = o.u5[c]; bufB[a + 3] = o.v5[c]; }
+    for (let c = 0; c < N; c++) { const a = c * 4; bufA[a] = q ? value(v, c) : 0; bufA[a + 1] = o.cloud[c]; bufA[a + 2] = o.cloudHi[c]; bufA[a + 3] = o.rain[c]; bufB[a] = o.ice[c]; bufB[a + 1] = Math.min(20, o.snow[c]); bufB[a + 2] = o.u5[c]; bufB[a + 3] = o.v5[c]; }
     for (const [u, t, b] of [[1, texA, bufA], [2, texB, bufB]]) { gl.activeTexture(gl.TEXTURE0 + u); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, NX, NY, 0, gl.RGBA, gl.FLOAT, b); }
     if (lutDirty && q) { gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, texL); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, lutOf(v)); lutDirty = false; }
   }
   function flatFallback() { // no graphics card: colour a small map and stretch it
     const w = 384, h = 192, x = map2d.getContext('2d'), im = x.createImageData(w, h), v = VIEWS[view], l = v.stops && lutOf(v);
-    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const lat = (0.5 - (j + 0.5) / h) * PI, lon = (i + 0.5) / w * 2 * PI, q = (j * w + i) * 4, m = ((baseMap.h - 1 - Math.floor((j + 0.5) / h * baseMap.h)) * baseMap.w + Math.floor((i + 0.5) / w * baseMap.w)) * 4, c = cellOf(lat, lon); let r = [baseMap.px[m], baseMap.px[m + 1], baseMap.px[m + 2]]; if (l && !(v.sea && baseMap.px[m + 3])) { const s = v.f ? sample(o[v.f], lat, lon) : Math.hypot(sample(o[v.wind[0]], lat, lon), sample(o[v.wind[1]], lat, lon)), k = clamp((s - v.lo) / (v.hi - v.lo), 0, 1) * 255 | 0; r = r.map((b, n) => mix(b, l[k * 4 + n], 0.8)); } else { const s = o.snow[c] > 8 || o.ice[c] > 0.4 ? 0.9 : 0, cl = clamp(sample(o.cloud, lat, lon) * 1.5 - 0.4, 0, 0.95); r = r.map(b => mix(mix(b, 240, s), 250, l ? 0 : cl)); } im.data.set([...r, 255], q); }
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const lat = (0.5 - (j + 0.5) / h) * PI, lon = (i + 0.5) / w * 2 * PI, q = (j * w + i) * 4, m = ((baseMap.h - 1 - Math.floor((j + 0.5) / h * baseMap.h)) * baseMap.w + Math.floor((i + 0.5) / w * baseMap.w)) * 4, c = cellOf(lat, lon); let r = [baseMap.px[m], baseMap.px[m + 1], baseMap.px[m + 2]]; if (l && !(v.sea && baseMap.px[m + 3])) { const s = v.f ? sample(o[v.f], lat, lon) : Math.hypot(sample(o[v.wind[0]], lat, lon), sample(o[v.wind[1]], lat, lon)), k = clamp((s - v.lo) / (v.hi - v.lo), 0, 1) * 255 | 0; r = r.map((b, n) => mix(b, l[k * 4 + n], 0.8)); } else { const s = o.snow[c] > 8 || o.ice[c] > 0.4 ? 0.9 : 0, cl = clamp(sample(o.cloud, lat, lon) * 1.6 - 0.75, 0, 0.9) * cloudy; r = r.map(b => mix(mix(b, 240, s), 250, l ? 0 : cl)); } im.data.set([...r, 255], q); }
     x.putImageData(im, 0, 0);
   }
   const size = new ResizeObserver(() => { const r = cv.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1); W = r.width; H = r.height; if (!W) return; cv.width = Math.round(W * d); cv.height = Math.round(H * d); g.setTransform(d, 0, 0, d, 0, 0); const q = Math.min(d, 1.5); gc.width = Math.round(W * q); gc.height = Math.round(H * q); if (o) readouts(); });
@@ -259,7 +260,7 @@ void main(){vec2 q=(gl_FragCoord.xy-res*.5)/R;float rim=1.,edge=1.;vec2 ll;
     cloudClock += dt * clamp(rate / 6, 0, 2) * 0.22;
     if (useGL) {
       if (fresh || lutDirty) upload(); const v = VIEWS[view], k = gc.width / W, sd = o.sub[1], sl = o.sub[0]; gl.viewport(0, 0, gc.width, gc.height);
-      gl.uniform2f(U.res, gc.width, gc.height); gl.uniform1f(U.R, R * k); gl.uniform1f(U.lat0, lat0); gl.uniform1f(U.lon0, lon0); gl.uniform1f(U.time, cloudClock % 997); gl.uniform1f(U.flatMap, flat ? 1 : 0); gl.uniform1f(U.mode, v.stops ? 1 : 0); gl.uniform1f(U.lo, v.lo || 0); gl.uniform1f(U.hi, v.hi || 1); gl.uniform1f(U.line, v.line || 0); gl.uniform1f(U.seaOnly, v.sea || 0); gl.uniform3f(U.sun, Math.cos(sd) * Math.cos(sl), Math.cos(sd) * Math.sin(sl), Math.sin(sd));
+      gl.uniform2f(U.res, gc.width, gc.height); gl.uniform1f(U.R, R * k); gl.uniform1f(U.lat0, lat0); gl.uniform1f(U.lon0, lon0); gl.uniform1f(U.time, cloudClock % 997); gl.uniform1f(U.flatMap, flat ? 1 : 0); gl.uniform1f(U.mode, v.stops ? 1 : 0); gl.uniform1f(U.lo, v.lo || 0); gl.uniform1f(U.hi, v.hi || 1); gl.uniform1f(U.line, v.line || 0); gl.uniform1f(U.seaOnly, v.sea || 0); gl.uniform1f(U.cloudy, cloudy); gl.uniform3f(U.sun, Math.cos(sd) * Math.cos(sl), Math.cos(sd) * Math.sin(sl), Math.sin(sd));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     } else { if (fresh) flatFallback(); const w = 2 * PI * R, h = PI * R, y = H / 2 - (PI / 2 - lat0) * R; g.imageSmoothingEnabled = true; g.save(); g.beginPath(); g.rect(W / 2 - w / 2, 0, w, H); g.clip(); for (let x = W / 2 + wrap(-lon0) * R - w; x < W; x += w) g.drawImage(map2d, x, y, w + 1, h); g.restore(); }
     fresh = false; graticule(); if (!still) streaks(rate ? dt : dt * 0.25); if (view === 'slp') highsLows(); storms(rate ? now : 0);

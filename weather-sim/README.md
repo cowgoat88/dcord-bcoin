@@ -9,6 +9,7 @@ is needed.
 - **Dials** change spin, tilt, sunlight, greenhouse gas, sea temperature, mountains
   and the day of the year. **Start from** offers four real days and ready-made planets.
 - **Brushes** warm, cool, moisten, dry or push the air, or drop a hurricane.
+- **Clouds** thins or hides the clouds in the satellite view.
 - **Views**: satellite, temperature, pressure, surface wind, jet stream, rain, sea
   temperature, on a globe or flat map.
 - **Click** anywhere for readings, the forces pushing the wind there, and why.

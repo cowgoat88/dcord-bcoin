@@ -145,8 +145,8 @@ function coast(file, W = 1024, H = 512) {
   for (const [name, mo] of [['jan', '01'], ['jul', '07']]) {
     const acc = {}, days = []; for (const y of [2017, 2018, 2019, 2020]) for (const d of ['08', '22']) days.push(`${y}-${mo}-${d}`);
     await Promise.all(days.map(async day => {
-      const c = chunkOf(day), [u, us, sl, t2, pr] = await Promise.all([get(`u_component_of_wind/${c}.0.0.0`), ...['10m_u_component_of_wind', 'mean_sea_level_pressure', '2m_temperature', 'total_precipitation_24hr'].map(n => get(`${n}/${c}.0.0`))]);
-      for (const [k, f] of [['u200', regrid(u, 3 * S)], ['u10', regrid(us, 0)], ['slp', regrid(sl, 0)], ['t2', regrid(t2, 0)], ['rain', regrid(pr, 0)]]) { const a = acc[k] ||= new Float64Array(NY); for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) a[j] += f[j * NX + i] / NX / days.length; }
+      const c = chunkOf(day), [u, us, sl, t2, pr, tc] = await Promise.all([get(`u_component_of_wind/${c}.0.0.0`), ...['10m_u_component_of_wind', 'mean_sea_level_pressure', '2m_temperature', 'total_precipitation_24hr', 'total_cloud_cover'].map(n => get(`${n}/${c}.0.0`))]);
+      for (const [k, f] of [['u200', regrid(u, 3 * S)], ['u10', regrid(us, 0)], ['slp', regrid(sl, 0)], ['t2', regrid(t2, 0)], ['rain', regrid(pr, 0)], ['cloud', regrid(tc, 0)]]) { const a = acc[k] ||= new Float64Array(NY); for (let j = 0; j < NY; j++) for (let i = 0; i < NX; i++) a[j] += f[j * NX + i] / NX / days.length; }
     }));
     ref[name] = Object.fromEntries(Object.entries(acc).map(([k, a]) => [k, Array.from(a, v => +(k === 'rain' ? v * 1000 : k === 'slp' ? v / 100 : k === 't2' ? v - 273.15 : v).toFixed(2))]));
   }

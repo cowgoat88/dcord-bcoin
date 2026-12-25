@@ -17,7 +17,7 @@
   const DEFAULTS = { spin: 1, tilt: 23.4, sun: 100, co2: 1, sea: 0, mount: 1 };
 
   // Tuned against ERA5 seasonal averages
-  const TUNE = { ent: 0.5, mix: 0.2, cdSea: 0.001, cdLand: 0.007, rh: 0.85, tau: 14400, kd: 0.02, top: 15, sink: 30 };
+  const TUNE = { ent: 0.5, mix: 0.1, cdSea: 0.001, cdLand: 0.007, rh: 0.85, tau: 14400, kd: 0.02, top: 15, sink: 30, wet: 0.65 };
 
   class GlobeSim {
     constructor(earth, start, dials) {
@@ -208,7 +208,7 @@
         rain += fall; const rate = rain * 86400 / DTP; s.rain[c] += (rate - s.rain[c]) * 0.15;
         if (open) { const inv = T[(L - 3) * N + c] / exn[L - 3] - ts[c] * (1e5 / ps) ** KAP; lowC = max(lowC, clamp((inv - 11) / 14, 0, 0.75)); }
         hiC = max(hiC, clamp(s.rain[c] / 22, 0, 0.7)); midC = max(midC, clamp(s.rain[c] / 30, 0, 0.6));
-        const ct = 1 - (1 - 0.75 * lowC) * (1 - 0.8 * midC) * (1 - 0.55 * hiC); s.cloud[c] += (ct - s.cloud[c]) * 0.2; s.cloudHi[c] += (max(hiC, midC) - s.cloudHi[c]) * 0.2;
+        const ct = 1 - (1 - 0.75 * lowC) * (1 - 0.8 * midC) * (1 - 0.55 * hiC); const quick = s.count <= NP ? 1 : 0.2; s.cloud[c] += (ct - s.cloud[c]) * quick; s.cloudHi[c] += (max(hiC, midC) - s.cloudHi[c]) * quick;
         // Sunlight
         const mu = max(0, s.sinC[j] * sd + s.cosC[j] * cd * cos((i + 0.5) * s.dl - s.sub[0])), warm = ts[c] - 273.15, snowy = land[c] > 0.5 ? clamp(s.snow[c] / 12, 0, 1) : 0;
         const alb = ice ? (warm > -1 ? 0.5 : 0.65) : wet ? 0.07 : (0.32 - 0.17 * s.veg[c]) * (1 - snowy) + snowy * (0.72 - 0.3 * s.veg[c]);
@@ -233,8 +233,8 @@
         let up = SB * ts[c] ** 4, heat = 0; const wv = S * abs1;
         for (let k = L - 1; k >= 0; k--) { const a = k * N + c, up2 = up * tau[k] + Bk[k] * (1 - tau[k]), net = up - up2 + down[k] - down[k + 1] + wv * (k ? ds[k] : ds[k] * 1.5); heat = net * DTP / (M * ds[k] * CP); T[a] = clamp(T[a] + clamp(heat, -4, 4), 150, 345); up = up2; }
         s.olr = up;
-        // Stirring near the ground: strong when the surface is warm, weak when the air is stable
-        for (const [k, mx, amt] of [[L - 1, s.mix1, TUNE.mix], [L - 2, s.mix2, 0.25]]) { const a = k * N + c, th = T[a] / exn[k], t2 = T[a - N] / exn[k - 1]; mx[c] = amt * (t2 < th + 0.5 ? 1 : 1 / (1 + (t2 - th) * 1.2)); const m = ds[k] * ds[k - 1] / (ds[k] + ds[k - 1]) * mx[c], dth = (t2 - th) * m, dq = (q[a - N] - q[a]) * m; T[a] += dth / ds[k] * exn[k]; T[a - N] -= dth / ds[k - 1] * exn[k - 1]; q[a] = max(1e-7, q[a] + dq / ds[k]); q[a - N] = max(1e-7, q[a - N] - dq / ds[k - 1]); }
+        // Stirring near the ground: strong when the surface is warm, weak when the air is stable. Vapour stops rising into air that is already damp
+        for (const [k, mx, amt] of [[L - 1, s.mix1, TUNE.mix], [L - 2, s.mix2, 0.25]]) { const a = k * N + c, th = T[a] / exn[k], t2 = T[a - N] / exn[k - 1]; mx[c] = amt * (t2 < th + 0.5 ? 1 : 1 / (1 + (t2 - th) * 1.2)); const m = ds[k] * ds[k - 1] / (ds[k] + ds[k - 1]) * mx[c], dth = (t2 - th) * m, dq = (q[a - N] - q[a]) * m * (k === L - 2 ? clamp((TUNE.wet - q[a - N] / qsat(T[a - N], ps * sm[k - 1])) / 0.3, 0, 1) : 1); T[a] += dth / ds[k] * exn[k]; T[a - N] -= dth / ds[k - 1] * exn[k - 1]; q[a] = max(1e-7, q[a] + dq / ds[k]); q[a - N] = max(1e-7, q[a - N] - dq / ds[k - 1]); }
         for (let k = L - 2; k > 0; k--) { const a = k * N + c, x = T[a] / exn[k], y = T[a - N] / exn[k - 1]; if (y < x) { const m = (x * ds[k] + y * ds[k - 1]) / (ds[k] + ds[k - 1]); T[a] = m * exn[k]; T[a - N] = m * exn[k - 1]; } }
       }
       s.friction(); s.smooth(); s.mixPoles(); s.hurricanes();

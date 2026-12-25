@@ -10,7 +10,7 @@ const peak = (a, s, n) => { let m = -1e9; for (let j = 0; j < NY; j++) if (lat(j
 // Run, then average the zonal means over the later days
 function climate(start, dials, days, from, wild) {
   const s = new GlobeSim(E, start, dials), m0 = s.mass(), t = {}; let n = 0, o; s.wild = !!wild;
-  for (let h = 0; h < days * 4; h++) { for (let i = 0; i < 60; i++) s.step(); if (h >= from * 4) { o = s.snapshot(); n++; for (const k of ['u', 'uj', 'slp', 'temp', 'rain', 'ice']) { const z = zonal(o[k]); t[k] = t[k] ? t[k].map((v, j) => v + z[j]) : z; } t.cw = (t.cw || 0) + M.clockwise(o); } }
+  for (let h = 0; h < days * 4; h++) { for (let i = 0; i < 60; i++) s.step(); if (h >= from * 4) { o = s.snapshot(); n++; for (const k of ['u', 'uj', 'slp', 'temp', 'rain', 'ice', 'cloud']) { const z = zonal(o[k]); t[k] = t[k] ? t[k].map((v, j) => v + z[j]) : z; } t.cw = (t.cw || 0) + M.clockwise(o); } }
   for (const k in t) t[k] = Array.isArray(t[k]) ? t[k].map(v => v / n) : t[k] / n; t.mean = o.mean; t.drift = Math.abs(s.mass() / m0 - 1); t.ok = s.ok(); t.sim = s; return t;
 }
 const say = (...a) => console.log('   ', ...a), f = v => (+v).toFixed(1);
@@ -18,7 +18,7 @@ const earth = (start, r) => () => {
   const c = climate(start, {}, 14, 6), nj = peak(c.uj, 20, 65), sj = peak(c.uj, -65, -20), gT = c.temp.reduce((s, v, j) => s + (v - r.t2[j]) ** 2 * w(j), 0) / c.temp.reduce((s, v, j) => s + w(j), 0);
   say('jets', f(nj), f(sj), 'real', f(peak(r.u200, 20, 65)), f(peak(r.u200, -65, -20)), 'trades', f(avg(c.u, -20, 20)), 'real', f(avg(r.u10, -20, 20)), 'temperature error', f(Math.sqrt(gT)), 'rain tropics/subtropics', f(avg(c.rain, -10, 10)), f((avg(c.rain, 18, 32) + avg(c.rain, -32, -18)) / 2));
   assert(nj > 0.5 * peak(r.u200, 20, 65) && nj < 1.6 * peak(r.u200, 20, 65)); assert(sj > 0.5 * peak(r.u200, -65, -20) && sj < 1.6 * peak(r.u200, -65, -20));
-  assert(avg(c.u, -20, 20) < -1); assert(peak(c.u, -65, -35) > 1); assert(Math.sqrt(gT) < 7); assert(avg(c.rain, -10, 10) > 1.2 * (avg(c.rain, 18, 32) + avg(c.rain, -32, -18)) / 2); assert(c.drift < 1e-3); assert(c.cw < 25);
+  assert(avg(c.u, -20, 20) < -1); assert(peak(c.u, -65, -35) > 1); assert(Math.sqrt(gT) < 7); assert(avg(c.rain, -10, 10) > 1.2 * (avg(c.rain, 18, 32) + avg(c.rain, -32, -18)) / 2); { const real = avg(r.cloud, -90, 90), now = avg(c.cloud, -90, 90); say('cloud cover', f(100 * now) + '%', 'real', f(100 * real) + '%'); assert(Math.abs(now - real) < 0.08); } assert(c.drift < 1e-3); assert(c.cw < 25);
 };
 const last = (start, dials, days = 12) => climate(start, dials, days, days - 5);
 const wins = (id, act, days) => () => {
@@ -50,5 +50,5 @@ const arg = process.argv[2];
 if (TESTS[arg]) TESTS[arg](); else if (LONG[arg]) long(arg);
 else { // run every check in its own process, a few at a time
   const names = Object.keys(arg === 'long' ? LONG : TESTS), t0 = Date.now(); let bad = 0, busy = 0; if (arg && arg !== 'long') { console.log('Unknown check. Use one of:', [...Object.keys(TESTS), ...Object.keys(LONG), 'long'].join(', ')); process.exit(1); }
-  const next = () => { while (busy < Math.max(1, os.cpus().length) && names.length) { const n = names.shift(); busy++; let out = ''; const p = spawn(process.execPath, [__filename, n]); p.stdout.on('data', d => out += d); p.stderr.on('data', d => out += d); p.on('close', c => { busy--; if (c) bad++; console.log((c ? 'FAIL ' : 'ok   ') + n + '\n' + out.trimEnd().split('\n').slice(0, c ? 14 : 3).join('\n')); if (!names.length && !busy) { console.log(bad ? bad + ' failed' : 'All passed', 'in', Math.round((Date.now() - t0) / 1000) + ' s'); process.exit(bad ? 1 : 0); } next(); }); } }; next();
+  const next = () => { while (busy < Math.max(1, os.cpus().length) && names.length) { const n = names.shift(); busy++; let out = ''; const p = spawn(process.execPath, [__filename, n]); p.stdout.on('data', d => out += d); p.stderr.on('data', d => out += d); p.on('close', c => { busy--; if (c) bad++; console.log((c ? 'FAIL ' : 'ok   ') + n + '\n' + out.trimEnd().split('\n').slice(0, c ? 14 : 4).join('\n')); if (!names.length && !busy) { console.log(bad ? bad + ' failed' : 'All passed', 'in', Math.round((Date.now() - t0) / 1000) + ' s'); process.exit(bad ? 1 : 0); } next(); }); } }; next();
 }
