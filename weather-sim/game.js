@@ -67,6 +67,7 @@
 
   // ---------- state ----------
   const done = store.get('done') || {};
+  let active = true, origin = null;
   let sim, level = null, preset = 0, view = 'sky', tool = 'probe', rate = calm ? 0 : 60, lastRate = 60;
   let probe = { x: 97, z: 11 }, held = 0, hours = 0, won = false, hints = 0, flash = 0, lastFlash = -9, bolt = null, seenStrike = 0;
   const lift = new Float32Array(NX * NZ);
@@ -86,10 +87,10 @@
     press('views', 'view', view); press('speeds', 'rate', rate); press('tools', 'tool', tool);
     const v = VIEWS[view]; $('scale').hidden = view === 'sky';
     if (v.stops) { $('sname').textContent = v.title; $('sbar').style.background = `linear-gradient(90deg,${v.stops})`; const e = v.ends(); $('sends').innerHTML = `<span>${e[0]}</span><span>${e[1]}</span>`; }
-    $('tools').hidden = !!level; $('hourwrap').hidden = !!level; $('goal').hidden = $('taskbtns').hidden = !level; $('presetwrap').hidden = !!level;
+    $('tools').hidden = !!level; $('hourwrap').hidden = !!level; $('goal').hidden = $('taskbtns').hidden = !level;
     $('units').textContent = us ? 'Use °C and km/h' : 'Use °F and mph';
-    $('ttl').textContent = level ? level.title : 'Free play';
-    $('brief').textContent = level ? say(level.brief) : 'Turn a dial, or pick a brush and paint heat, moisture or wind into the sky. Then try a challenge above.';
+    $('ttl').textContent = level ? level.title : origin ? 'Weather from ' + origin : 'Free play'; $('back').hidden = !origin; $('presetwrap').hidden = !!level || !!origin;
+    $('brief').textContent = level ? say(level.brief) : origin ? 'The dials below were set from the globe. The landscape stays the same sea, town and mountain; the weather is from there.' : 'Turn a dial, or pick a brush and paint heat, moisture or wind into the sky. Then try a challenge above.';
     $('hint').hidden = !hints; if (level && hints) $('hint').textContent = say(level.hints.slice(0, hints).join(' '));
     $('hintbtn').disabled = level && hints >= level.hints.length; $('hintbtn').textContent = hints ? 'Another hint' : 'Hint';
     $('hintbtn').hidden = level && hints >= level.hints.length;
@@ -99,7 +100,8 @@
       el.value = sim.dials[k]; el.disabled = lock; $('v-' + k).textContent = f(sim.dials[k]); $('w-' + k).textContent = lock ? 'Fixed for this challenge.' : why;
     }
   }
-  function load(id, dials, hour) {
+  function load(id, dials, hour, from) {
+    origin = from || null;
     level = MISSIONS.find(m => m.id === id) || null; const p = PRESETS[preset];
     const start = Object.assign({}, level ? level.start : p[1]), h = hour ?? (level ? level.hour : p[2]);
     if (sim) sim.reset(start, h); else sim = new Sim(start, h);
@@ -124,7 +126,7 @@
   $('preset').addEventListener('change', e => { preset = +e.target.value; load(''); });
   $('restart').addEventListener('click', () => load(level.id));
   $('hintbtn').addEventListener('click', () => { hints++; showControls(); });
-  $('units').addEventListener('click', () => { us = !us; store.set('us', us); showControls(); readouts(); });
+  $('units').addEventListener('click', () => { us = !us; store.set('us', us); showControls(); readouts(); if (window.globeGame) globeGame.units(); });
   $('win').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.go === 'stay') $('win').hidden = true; else load(b.dataset.go); });
 
   // Pointer: probe or paint
@@ -390,6 +392,7 @@
   let last = 0, owed = 0, shown = 0;
   function frame(ms) {
     const dt = Math.min(0.1, (ms - last) / 1000 || 0); last = ms;
+    if (!active) { requestAnimationFrame(frame); return; }
     if (brush && brush.on) { sim.paint(brush.x, brush.z, tool, dt, 2.6, brush.dx * 6, brush.dz * 6); if (!rate) sim.diagnose(); brush.dx *= 0.9; brush.dz *= 0.9; }
     owed = Math.min(owed + dt * rate, 12); const t0 = performance.now();
     while (owed >= 1 && performance.now() - t0 < 13) { sim.step(); score(); owed--; }
@@ -398,13 +401,13 @@
     requestAnimationFrame(frame);
   }
   function start(s) {
-    s = s && typeof s === 'object' ? s : {};
+    s = s && typeof s === 'object' ? s : {}; window.globeSaved = s.globe; if (window.globeGame) globeGame.restore(s.globe);
     if (VIEWS[s.view]) view = s.view; if (SPEEDS.some(r => r[0] === s.rate)) rate = s.rate; if (PRESETS[s.preset]) preset = s.preset;
     if (s.probe && Number.isFinite(s.probe.x) && Number.isFinite(s.probe.z)) probe = s.probe;
     load(s.level || '', s.dials, s.hour); size.observe(cv); requestAnimationFrame(frame);
   }
   const hot = window.claude && window.claude.hot;
-  if (hot && hot.snapshot) hot.snapshot(() => ({ view, rate, preset, probe, level: level ? level.id : '', dials: { ...sim.dials }, hour: level ? undefined : sim.hour }));
+  if (hot && hot.snapshot) hot.snapshot(() => ({ globe: window.globeGame ? globeGame.state() : null, view, rate, preset, probe, level: level ? level.id : '', dials: { ...sim.dials }, hour: level ? undefined : sim.hour }));
   if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
-  window.weatherGame = { get sim() { return sim; }, load, get won() { return won; } }; // handy in the console and in tests
+  window.weatherGame = { get sim() { return sim; }, load, get won() { return won; }, F, say, clockText, store, get us() { return us; }, show(on) { active = on; } }; // handy in the console and in tests
 }

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Weather workshop</title>
-<meta name="claude:search" content="A weather simulator game. The player turns dials for sun, humidity, wind and air temperature, paints heat or moisture into the sky, and watches clouds, rain, fog, snow and lightning form over a sea, town and mountain. Six challenges, a point probe and a sounding chart explain the meteorology. Yellow raincoat-colored housing around an illustrated landscape. Also called an atmosphere sandbox or meteorology sim.">
+<meta name="claude:search" content="A weather simulator game with two scales. On a spinning 3D Earth the player changes spin, tilt, sunlight and greenhouse gas, grows and steers hurricanes, and watches clouds, jet streams and rain belts respond. In the local view they grow clouds, fog, snow and thunderstorms over a sea, town and mountain. Challenges, a click-anywhere probe and charts explain the meteorology. Also called an atmosphere sandbox, climate toy or globe weather sim.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#ffd21f,#23292d);--ink:light-dark(#17232b,#f6f1df);--card:light-dark(#fffdf3,#313a40);--line:light-dark(#17232b33,#f6f1df33);--soft:light-dark(#56636a,#b9c0bd);--key:light-dark(#17232b,#ffd21f);--onkey:light-dark(#ffd21f,#17232b);--hot:light-dark(#cf2f1b,#ff8a72);--wet:light-dark(#0f62ba,#7fbcff);--track:light-dark(#17232b1f,#f6f1df24)}
@@ -20,21 +20,21 @@ button[aria-pressed=true],button.main{background:var(--key);color:var(--onkey)}
 :focus-visible{outline:3px solid var(--wet);outline-offset:2px}
 .row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 header{justify-content:space-between;margin-bottom:12px}
-#levels{display:flex;gap:6px;overflow-x:auto;padding:4px;margin:0 -4px 6px}
-#levels button{flex:none}
-#task{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;justify-content:space-between;padding:6px 0 12px}
-#task>div:first-child{flex:1 1 320px}
-#task p{max-width:70ch}
-#goal{flex:0 1 330px}
+#levels,#g-levels{display:flex;gap:6px;overflow-x:auto;padding:4px;margin:0 -4px 6px}
+#levels button,#g-levels button{flex:none}
+#task,#g-task{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;justify-content:space-between;padding:6px 0 12px}
+#task>div:first-child,#g-task>div:first-child{flex:1 1 320px}
+#task p,#g-task p{max-width:70ch}
+#goal,#g-goal{flex:0 1 330px}
 .bar{height:12px;background:var(--track);border-radius:6px;overflow:hidden;margin-top:4px}
 .bar i{display:block;height:100%;width:0;background:var(--wet)}
 .stage{position:relative;border-radius:12px;overflow:hidden;background:#7db8dc}
 canvas{display:block;width:100%;height:clamp(300px,46vw,540px);max-height:72vh;cursor:crosshair}
-#clock{position:absolute;left:12px;top:10px;font:700 24px/1.1 "Barlow Semi Condensed",sans-serif;color:#fff;background:#17232bb8;border-radius:8px;padding:6px 11px;pointer-events:none}
-#scale{position:absolute;right:12px;top:10px;color:#fff;background:#17232bb8;border-radius:8px;padding:6px 11px;font-size:14px;width:min(260px,52%);pointer-events:none}
-#scale i{display:block;height:10px;border-radius:3px;margin:3px 0 1px}
-#scale span{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
-#win{position:absolute;inset:60px auto auto 12px;background:var(--card);border-radius:10px;padding:16px 18px;max-width:600px;display:grid;gap:10px}
+#clock,#g-clock{position:absolute;left:12px;top:10px;font:700 24px/1.1 "Barlow Semi Condensed",sans-serif;color:#fff;background:#17232bb8;border-radius:8px;padding:6px 11px;pointer-events:none}
+#scale,#g-scale{position:absolute;right:12px;top:10px;color:#fff;background:#17232bb8;border-radius:8px;padding:6px 11px;font-size:14px;width:min(260px,52%);pointer-events:none}
+#scale i,#g-scale i{display:block;height:10px;border-radius:3px;margin:3px 0 1px}
+#scale span,#g-scale span{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
+#win,#g-win{position:absolute;inset:60px auto auto 12px;background:var(--card);border-radius:10px;padding:16px 18px;max-width:600px;display:grid;gap:10px}
 .under{justify-content:space-between;margin:10px 0 22px;gap:10px 20px}
 .cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
 section{background:var(--card);border-radius:12px;padding:18px;display:grid;gap:14px}
@@ -58,19 +58,60 @@ details p{padding:0 0 12px 1em;font-size:15px;line-height:1.4}
 .push i{position:absolute;top:0;bottom:0}
 svg{width:100%;height:330px;display:block;font:500 13px Barlow,sans-serif}
 svg text{fill:var(--ink)}
-@media(max-width:1000px){.cols{grid-template-columns:repeat(2,minmax(0,1fr))}#forces{grid-column:1/-1}#dials{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px}}
-@media(max-width:620px){.cols{grid-template-columns:minmax(0,1fr)}#dials{grid-template-columns:minmax(0,1fr)}h1{font-size:28px}#clock{font-size:19px}#win{position:static;border-radius:0}header{flex-wrap:nowrap}#units{font-size:14px;padding:8px 10px}.stage{position:sticky;top:6px;z-index:2}canvas{height:270px}}
-#dials{display:grid;gap:12px}
+@media(max-width:1000px){.cols{grid-template-columns:repeat(2,minmax(0,1fr))}#forces,#g-forces{grid-column:1/-1}#dials,#g-dials{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px}}
+@media(max-width:620px){.cols{grid-template-columns:minmax(0,1fr)}#dials,#g-dials{grid-template-columns:minmax(0,1fr)}h1{font-size:28px}#clock,#g-clock{font-size:19px}#win,#g-win{position:static;border-radius:0}header{flex-wrap:nowrap}#units,#g-units{font-size:14px;padding:8px 10px}.stage{position:sticky;top:6px;z-index:2}canvas{height:270px}}
+#dials,#g-dials{display:grid;gap:12px}
+#modes{display:flex;gap:6px}
+#g-cv{position:absolute;inset:0;height:100%;max-height:none;touch-action:none}
+#g-stage{height:clamp(340px,58vw,640px);max-height:78vh;background:radial-gradient(circle at 50% 50%,#1b3a55,#071421 75%)}
+#g-gl{position:absolute;inset:0;height:100%;max-height:none}
+#g-zoom{position:absolute;right:12px;bottom:12px;display:grid;gap:6px}#g-zoom button{width:44px;padding:0;font-size:22px}
+.credit{font-size:14px;max-width:90ch;margin-top:18px}
+#g-arrows{height:210px}
+@media(max-width:620px){#g-stage{height:360px;position:relative;top:auto}}
 </style>
 </head>
 <body>
 <main>
-<header class="row"><h1>Weather workshop</h1><button id="units">Use °C and km/h</button></header>
+<header class="row"><h1>Weather workshop</h1><div id="modes" role="group" aria-label="Scale"><button data-mode="globe">Globe</button><button data-mode="local">Local</button></div><button id="units">Use °C and km/h</button></header>
+<div id="world">
+<nav id="g-levels" aria-label="Globe challenges"></nav>
+<div id="g-task">
+  <div><h2 id="g-ttl"></h2><p id="g-brief"></p><p id="g-hint" class="note" style="color:inherit" hidden></p></div>
+  <div id="g-goal"><div class="row" style="justify-content:space-between"><span id="g-gtext"></span><b id="g-gheld"></b></div><div class="bar"><i id="g-gbar"></i></div><p id="g-gnote"></p></div>
+  <div class="row" id="g-taskbtns"><button id="g-hintbtn">Hint</button><button id="g-restart">Restart</button></div>
+  <label id="g-presetwrap" style="display:block">Start from <select id="g-preset"></select></label>
+</div>
+<div class="stage" id="g-stage">
+  <canvas id="g-gl" aria-hidden="true"></canvas>
+  <canvas id="g-cv" tabindex="0" role="img" aria-label="The Earth and its weather. Drag to turn it, arrow keys also turn it, plus and minus zoom, space pauses."></canvas>
+  <div id="g-clock">Loading Earth</div>
+  <div id="g-scale" hidden><b id="g-sname"></b><i id="g-sbar"></i><span id="g-sends"></span></div>
+  <div id="g-zoom"><button id="g-in" aria-label="Zoom in">+</button><button id="g-out" aria-label="Zoom out">−</button></div>
+  <div id="g-win" role="status" hidden></div>
+</div>
+<div class="row under">
+  <div class="row" id="g-views" role="group" aria-label="What to show"></div>
+  <div class="row" id="g-speeds" role="group" aria-label="Speed"></div>
+  <div class="row" id="g-tools" role="group" aria-label="Brush"></div>
+  <div class="row"><button id="g-flat" aria-pressed="false">Flat map</button></div>
+</div>
+<div class="cols">
+  <section id="g-forces"><h2>Change the planet</h2><div id="g-dials"></div></section>
+  <section><h2 id="g-where">Click the globe</h2><p id="g-say"></p><button class="main" id="g-open">Open local weather here</button><div id="g-reads"></div></section>
+  <section><h2>What pushes the wind here</h2><svg id="g-arrows" role="img" aria-label="Arrows for wind, pressure push, Coriolis and friction at the chosen place"></svg><p class="note" id="g-force"></p>
+    <h2>Winds by latitude</h2><svg id="g-zonal" role="img" aria-label="Average west to east wind at each latitude, near the ground and at jet stream height"></svg>
+    <p class="note">Average wind around the whole planet at each latitude. Right of the line blows toward the east. The dashed line is the real Earth on the starting day.</p></section>
+</div>
+<p class="credit">The globe solves airflow, heat, moisture, sunlight and rain in 41,000 blocks of air, each about 400 km wide. Hurricanes are smaller than a block, so they run as a separate storm model carried by the simulated wind. Ocean and ice respond much faster than they really would. There are no ocean currents, so no El Niño. After the starting day the weather is Earth-like; it is not a forecast or a record. Starting weather, sea and land: ERA5 through WeatherBench 2, containing modified Copernicus Climate Change Service information. Coastlines: Natural Earth.</p>
+</div>
+<div id="here" hidden>
 <nav id="levels" aria-label="Challenges"></nav>
 <div id="task">
   <div><h2 id="ttl"></h2><p id="brief"></p><p id="hint" class="note" style="color:inherit" hidden></p></div>
   <div id="goal"><div class="row" style="justify-content:space-between"><span id="gtext"></span><b id="gheld"></b></div><div class="bar"><i id="gbar"></i></div><p id="gnote"></p></div>
   <div class="row" id="taskbtns"><button id="hintbtn">Hint</button><button id="restart">Restart</button></div>
+  <button id="back" hidden>Back to the globe</button>
   <label id="presetwrap" style="display:block">Start from <select id="preset"></select></label>
 </div>
 <div class="stage">
@@ -92,9 +133,14 @@ svg text{fill:var(--ink)}
     <p class="note">Red is temperature and blue is dew point. Where they touch, there is cloud. The dashed line is a bubble of surface air if it were lifted: wherever it runs to the right of red, it is warmer than its surroundings and keeps rising by itself. Temperature lines lean right so the gap is easy to see.</p></section>
 </div>
 <p class="note" style="margin-top:18px;color:inherit;max-width:90ch">The model solves airflow, heat and moisture on a slice 72 km (45 mi) wide and 12 km (39,000 ft) tall. The picture is stretched vertically. A slice cannot show the Earth's rotation, so there are no hurricanes, rotating storms or full-size fronts, and the numbers teach cause and effect; they do not forecast real weather.</p>
+</div>
 </main>
 <script src="sim.js"></script>
 <script src="missions.js"></script>
 <script src="game.js"></script>
+<script src="earth.js"></script>
+<script src="globe-sim.js"></script>
+<script src="globe-missions.js"></script>
+<script src="globe.js"></script>
 </body>
 </html>
