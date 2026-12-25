@@ -64,6 +64,8 @@
       this.phi = f(); this.p = f(); this.heat = f(); this.T = f(); this.qs = f();
       this.t1 = f(); this.t2 = f(); this.t3 = f(); this.a1 = fw(); this.a2 = fw(); this.a3 = fw();
       this.px = fw(); this.pz = fw(); this.fx = fw(); this.fz = fw(); this.rhs = f();
+      const path = () => ({ at: new Int32Array(N + NX), side: new Int32Array(N + NX), wt: new Float64Array(4 * (N + NX)) });
+      this.from = path(); this.goes = path(); this.back = fw();
       this.ts = new Float32Array(NX); this.wet = new Float32Array(NX); this.rain = new Float32Array(NX);
       this.rainRate = new Float32Array(NX); this.snow = new Float32Array(NX); this.shade = new Float32Array(NX);
       this.bgT = new Float32Array(NZ); this.bgQ = new Float32Array(NZ); this.bgU = new Float32Array(NZ);
@@ -159,37 +161,36 @@
       }
     }
 
-    sample(f, X, Z, out, nz, mask, lo, hi) {
-      const n = NX * nz;
-      for (let c = 0; c < n; c++) {
-        if (mask && !mask[c]) { out[c] = f[c]; if (lo) lo[c] = hi[c] = f[c]; continue; }
-        let x = X[c], z = clamp(Z[c], 0, nz - 1.001);
-        const xf = floor(x), k = z | 0; x -= xf; z -= k;
-        const i = ((xf % NX) + NX) % NX, j = i < NX - 1 ? i + 1 : 0;
-        const a = k * NX + i, b = k * NX + j, d = a + NX, e = b + NX;
+    // Where each point's air came from: a corner cell, the step to its right-hand neighbour, and four weights.
+    // Worked out once per set of paths, then shared by everything the wind carries.
+    weigh(X, Z, nz, mask, to) {
+      const { at, side, wt } = to;
+      for (let c = 0, n = NX * nz, o = 0; c < n; c++, o += 4) {
+        if (mask && !mask[c]) { at[c] = -1; continue; }
+        let x = X[c], z = clamp(Z[c], 0, nz - 1.001); const xf = floor(x), k = z | 0; x -= xf; z -= k;
+        const i = xf >= 0 && xf < NX ? xf : ((xf % NX) + NX) % NX, a = k * NX + i, r = i < NX - 1 ? 1 : 1 - NX;
         let wa = (1 - x) * (1 - z), wb = x * (1 - z), wd = (1 - x) * z, we = x * z;
         if (mask) {
-          wa *= mask[a]; wb *= mask[b]; wd *= mask[d]; we *= mask[e];
-          const s = wa + wb + wd + we;
-          if (s < 1e-4) { out[c] = f[c]; if (lo) lo[c] = hi[c] = f[c]; continue; }
-          wa /= s; wb /= s; wd /= s; we /= s;
+          wa *= mask[a]; wb *= mask[a + r]; wd *= mask[a + NX]; we *= mask[a + NX + r];
+          const s = wa + wb + wd + we; if (s < 1e-4) { at[c] = -1; continue; } wa /= s; wb /= s; wd /= s; we /= s;
         }
-        out[c] = wa * f[a] + wb * f[b] + wd * f[d] + we * f[e];
-        if (lo) {
-          let l = 1e9, h = -1e9;
-          if (wa > 0) { l = min(l, f[a]); h = max(h, f[a]); } if (wb > 0) { l = min(l, f[b]); h = max(h, f[b]); }
-          if (wd > 0) { l = min(l, f[d]); h = max(h, f[d]); } if (we > 0) { l = min(l, f[e]); h = max(h, f[e]); }
-          lo[c] = l; hi[c] = h;
-        }
+        at[c] = a; side[c] = r; wt[o] = wa; wt[o + 1] = wb; wt[o + 2] = wd; wt[o + 3] = we;
       }
     }
+    paths(type) { const s = this, nz = type === 2 ? NZ + 1 : NZ, mask = type ? null : s.fluid; s.trace(type); s.weigh(s.px, s.pz, nz, mask, s.from); s.weigh(s.fx, s.fz, nz, mask, s.goes); }
 
-    // MacCormack advection: carry forward, carry back, correct the error, limit
-    advect(f, nz, mask, out) {
-      const lo = this.a2, hi = this.a3, back = this.t3x || (this.t3x = new Float32Array(N + NX));
-      this.sample(f, this.px, this.pz, out, nz, mask, lo, hi);
-      this.sample(out, this.fx, this.fz, back, nz, mask);
-      for (let c = 0, n = NX * nz; c < n; c++) out[c] = clamp(out[c] + 0.5 * (f[c] - back[c]), lo[c], hi[c]);
+    // MacCormack advection: carry forward, carry back, correct the error, limit to the values it came from
+    advect(f, nz, out) {
+      const s = this, { back, a2: lo, a3: hi } = s, n = NX * nz; let { at, side, wt } = s.from;
+      for (let c = 0, o = 0; c < n; c++, o += 4) {
+        const a = at[c]; if (a < 0) { out[c] = lo[c] = hi[c] = f[c]; continue; }
+        const r = side[c], wa = wt[o], wb = wt[o + 1], wd = wt[o + 2], we = wt[o + 3], fa = f[a], fb = f[a + r], fd = f[a + NX], fe = f[a + NX + r]; let l = 1e9, h = -1e9;
+        if (wa > 0) { if (fa < l) l = fa; if (fa > h) h = fa; } if (wb > 0) { if (fb < l) l = fb; if (fb > h) h = fb; } if (wd > 0) { if (fd < l) l = fd; if (fd > h) h = fd; } if (we > 0) { if (fe < l) l = fe; if (fe > h) h = fe; }
+        out[c] = wa * fa + wb * fb + wd * fd + we * fe; lo[c] = l; hi[c] = h;
+      }
+      ({ at, side, wt } = s.goes);
+      for (let c = 0, o = 0; c < n; c++, o += 4) { const a = at[c], r = side[c]; back[c] = a < 0 ? out[c] : wt[o] * out[a] + wt[o + 1] * out[a + r] + wt[o + 2] * out[a + NX] + wt[o + 3] * out[a + NX + r]; }
+      for (let c = 0; c < n; c++) { const x = out[c] + 0.5 * (f[c] - back[c]); out[c] = x < lo[c] ? lo[c] : x > hi[c] ? hi[c] : x; }
     }
 
     step() {
@@ -208,14 +209,14 @@
       }
 
       // Carry heat, moisture and momentum with the wind
-      s.trace(0);
-      s.advect(s.th, NZ, fluid, s.t1); [s.th, s.t1] = [s.t1, s.th];
-      s.advect(s.qv, NZ, fluid, s.t1); [s.qv, s.t1] = [s.t1, s.qv];
-      s.advect(s.qc, NZ, fluid, s.t1); [s.qc, s.t1] = [s.t1, s.qc];
-      s.advect(s.qr, NZ, fluid, s.t1); [s.qr, s.t1] = [s.t1, s.qr];
+      s.paths(0);
+      s.advect(s.th, NZ, s.t1); [s.th, s.t1] = [s.t1, s.th];
+      s.advect(s.qv, NZ, s.t1); [s.qv, s.t1] = [s.t1, s.qv];
+      s.advect(s.qc, NZ, s.t1); [s.qc, s.t1] = [s.t1, s.qc];
+      s.advect(s.qr, NZ, s.t1); [s.qr, s.t1] = [s.t1, s.qr];
       const nu = s.t2, nw = s.a1;
-      s.trace(1); s.advect(s.u, NZ, null, nu);
-      s.trace(2); s.advect(s.w, NZ + 1, null, nw);
+      s.paths(1); s.advect(s.u, NZ, nu);
+      s.paths(2); s.advect(s.w, NZ + 1, nw);
       s.t2 = s.u; s.u = nu; s.a1 = s.w; s.w = nw;
 
       s.surface(); s.moisture(); s.mixing();

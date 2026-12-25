@@ -19,16 +19,29 @@
   // Tuned against ERA5 seasonal averages
   const TUNE = { ent: 0.5, mix: 0.1, cdSea: 0.001, cdLand: 0.007, rh: 0.85, tau: 14400, kd: 0.02, top: 15, sink: 30, wet: 0.65 };
 
+  function leap(now, old, d, dt, nu) { for (let c = 0, m = now.length; c < m; c++) { const x = old[c] + dt * d[c], y = now[c]; old[c] = y + nu * (x - 2 * y + old[c]); now[c] = x; } } // leapfrog with a light time filter
+
+  // Compiled versions of the hottest loops. Every grid array then lives in the kernel's memory. Null where WebAssembly is not allowed.
+  const KERNEL = ['u', 'v', 'T', 'q', 'zs', 'du', 'dv', 'dT', 'dps', 'um', 'vm', 'Tm', 'uw', 'vw', 'Tw', 'qw', 'pw', 'lp', 'pu', 'pv', 'pcI', 'U', 'V', 'D', 'W', 'phi', 'dpw', 'sum', 'pvq', 'ke', 'zw', 'gain', 'dxC', 'dxV', 'area', 'areaV', 'cosC', 'sinV', 'ds', 'ln', 'al', 'sm', 'SIG'];
+  function kernel(earth) {
+    if (GlobeSim.plain || !root.GLOBE_KERNEL || earth.NX !== 96 || earth.NY !== 48 || earth.L !== 9) return null;
+    try {
+      const code = atob(root.GLOBE_KERNEL), b = new Uint8Array(code.length); for (let i = 0; i < b.length; i++) b[i] = code.charCodeAt(i);
+      const memory = new WebAssembly.Memory({ initial: 160, maximum: 160 }), x = new WebAssembly.Instance(new WebAssembly.Module(b), { env: { memory } }).exports; let at = x.heap() + 63 & ~63;
+      return { x, F(n) { const a = new Float64Array(memory.buffer, at, n); at += n * 8 + 63 & ~63; return a; }, link(s) { const t = new Uint32Array(memory.buffer, x.table(), KERNEL.length); KERNEL.forEach((n, i) => t[i] = s[n].byteOffset); } };
+    } catch (e) { GlobeSim.why = e.message; return null; }
+  }
+
   class GlobeSim {
     constructor(earth, start, dials) {
       const s = this, { NX, NY, L, SIG } = earth, N = NX * NY; s.earth = earth;
-      Object.assign(s, { NX, NY, L, N, SIG });
-      const F = n => new Float64Array(n);
+      const wasm = kernel(earth), F = wasm ? wasm.F : n => new Float64Array(n); s.fast = wasm && wasm.x;
+      Object.assign(s, { NX, NY, L, N, SIG: F(L + 1) }); s.SIG.set(SIG);
       s.E = new Int32Array(NX); s.Wt = new Int32Array(NX); for (let i = 0; i < NX; i++) { s.E[i] = (i + 1) % NX; s.Wt[i] = (i + NX - 1) % NX; }
       const dl = 2 * PI / NX, dp = PI / NY; s.dl = dl; s.dp = dp; s.dy = A * dp;
-      s.lat = F(NY); s.cosC = F(NY); s.sinC = F(NY); s.cosV = F(NY); s.dxC = F(NY); s.dxV = F(NY); s.area = F(NY); s.areaV = F(NY); s.pole = F(NY);
+      s.lat = F(NY); s.cosC = F(NY); s.sinC = F(NY); s.cosV = F(NY); s.sinV = F(NY); s.dxC = F(NY); s.dxV = F(NY); s.area = F(NY); s.areaV = F(NY); s.pole = F(NY);
       for (let j = 0; j < NY; j++) {
-        const p = -PI / 2 + (j + 0.5) * dp, n = p + dp / 2; s.lat[j] = p; s.cosC[j] = cos(p); s.sinC[j] = sin(p); s.cosV[j] = j === NY - 1 ? 0 : cos(n);
+        const p = -PI / 2 + (j + 0.5) * dp, n = p + dp / 2; s.lat[j] = p; s.cosC[j] = cos(p); s.sinC[j] = sin(p); s.cosV[j] = j === NY - 1 ? 0 : cos(n); s.sinV[j] = sin(n);
         s.dxC[j] = A * cos(p) * dl; s.dxV[j] = A * s.cosV[j] * dl; s.area[j] = A * A * dl * (sin(n) - sin(p - dp / 2));
         s.areaV[j] = j < NY - 1 ? A * A * dl * (sin(p + dp) - sin(p)) : A * A * 2 * PI * (1 - sin(p));
         // Near the poles cells are narrow, so east-west ripples there are smoothed to keep the step stable
@@ -38,13 +51,21 @@
       s.ds = F(L); s.sm = F(L); s.ln = F(L); s.al = F(L); s.exn = F(L);
       for (let k = 0; k < L; k++) { s.ds[k] = SIG[k + 1] - SIG[k]; s.sm[k] = (SIG[k + 1] + SIG[k]) / 2; s.ln[k] = k ? log(SIG[k + 1] / SIG[k]) : 0; s.al[k] = k ? 1 - SIG[k] / s.ds[k] * s.ln[k] : log(2); s.exn[k] = s.sm[k] ** KAP; }
       for (const n of ['u', 'v', 'T']) { s[n] = F(N * L); s[n + 'm'] = F(N * L); s['d' + n] = F(N * L); s[n + 'b'] = F(N * L); }
-      s.q = F(N * L); s.q2 = F(N * L); s.p = F(N); s.pm = F(N); s.dps = F(N); s.lp = F(N); s.pu = F(N); s.pv = F(N); s.pc = F(N);
-      s.U = F(N * L); s.V = F(N * L); s.D = F(N * L); s.W = F(N * (L + 1)); s.phi = F(N * L); s.pvq = F(N); s.ke = F(N); s.sum = F(N); s.row = F(NX);
+      s.q = F(N * L); s.p = F(N); s.pm = F(N); s.dps = F(N);
+      s.row = F(NX);
+      // Airflow works on copies with a two-cell border, so neighbours are always one fixed step away
+      const R = s.R = NX + 4, M = s.M = R * (NY + 4); s.edge = 2 * R + 2;
+      for (const n of ['uw', 'vw', 'Tw', 'qw', 'U', 'V', 'D', 'phi']) s[n] = F(M * L);
+      s.W = F(M * (L + 1)); for (const n of ['pw', 'lp', 'pu', 'pv', 'pcI', 'dpw', 'sum', 'pvq', 'ke', 'zw', 'gain']) s[n] = F(M);
+      // Fixed ratios between neighbouring levels, used when lifting air
+      s.dryUp = F(L); s.half = F(L); s.mid0 = F(L); s.mid1 = F(L);
+      for (let k = 0; k < L - 1; k++) { const x = s.sm[k] / s.sm[k + 1]; s.dryUp[k] = x ** KAP; s.half[k] = log(x) / 2; s.mid0[k] = x ** 0.25; s.mid1[k] = x ** 0.75; }
       s.zs = F(N); s.ts = F(N); s.soil = F(N); s.snow = F(N); s.iceF = F(N); s.sst = F(N); s.anom = F(N); s.rain = F(N); s.cloud = F(N); s.cloudHi = F(N); s.mix1 = F(N); s.mix2 = F(N); s.drag = F(N); s.sinkW = F(N);
       s.land = unpack(earth.land); s.veg = unpack(earth.veg); s.z0 = unpack(earth.zs); s.sstC = unpack(earth.sst); s.iceC = unpack(earth.ice);
       s.sstMean = F(N); for (let c = 0; c < N; c++) for (let m = 0; m < 12; m++) s.sstMean[c] += s.sstC[m * N + c] / 12;
       s.tp = F(L); s.qr = F(L); s.lev = Array.from({ length: L }, F.bind(null, 0));
       s.sunNow = F(NY); s.sunRef = F(NY); s.annual(23.4, 100, s.sunRef);
+      s.pairs = [[s.u, s.um, s.du], [s.v, s.vm, s.dv], [s.T, s.Tm, s.dT], [s.p, s.pm, s.dps]]; if (wasm) wasm.link(s);
       s.reset(start, dials);
     }
 
@@ -72,85 +93,93 @@
 
     // ---------- airflow ----------
     smoothRow(f, o, j) { // exact two-pass recursive filter around a latitude circle
-      const r = this.pole[j]; if (!r) return; const n = this.NX, g = (1 - r) * (1 - r), y = this.row; let a = 0, w = 1; const rn = 1 / (1 - r ** n);
-      for (let i = 0; i < n; i++) { a += w * f[o + (n - i) % n]; w *= r; } a *= rn; y[0] = a; for (let i = 1; i < n; i++) y[i] = a = f[o + i] + r * a;
-      a = 0; w = 1; for (let i = 0; i < n; i++) { a += w * y[(n - 1 + i) % n]; w *= r; } a *= rn; f[o + n - 1] = g * a; for (let i = n - 2; i >= 0; i--) { a = y[i] + r * a; f[o + i] = g * a; }
+      const r = this.pole[j]; if (!r) return; const n = this.NX, g = (1 - r) * (1 - r), y = this.row, rn = 1 / (1 - r ** n); let a = f[o], w = r;
+      for (let i = n - 1; i > 0 && w > 1e-18; i--) { a += w * f[o + i]; w *= r; } y[0] = a *= rn; for (let i = 1; i < n; i++) y[i] = a = f[o + i] + r * a;
+      a = y[n - 1]; w = r; for (let i = 0; i < n - 1 && w > 1e-18; i++) { a += w * y[i]; w *= r; } a *= rn; f[o + n - 1] = g * a; for (let i = n - 2; i >= 0; i--) { a = y[i] + r * a; f[o + i] = g * a; }
+    }
+
+    smoothPoles(k) { const s = this; for (let j = 0; j < s.NY; j++) if (s.pole[j]) { const b = k * s.N + j * s.NX; s.smoothRow(s.du, b, j); s.smoothRow(s.dT, b, j); if (j < s.NY - 1) s.smoothRow(s.dv, b, j); } }
+
+    pad(src, from, out, to) { // copy one level, wrapping east-west and repeating the edge rows
+      const { NX, NY, R } = this;
+      for (let j = 0, a = from; j < NY; j++, a += NX) { const b = to + (j + 2) * R + 2; for (let i = 0; i < NX; i++) out[b + i] = src[a + i]; out[b - 1] = src[a + NX - 1]; out[b - 2] = src[a + NX - 2]; out[b + NX] = src[a]; out[b + NX + 1] = src[a + 1]; }
+      const lo = to + 2 * R, hi = to + (NY + 1) * R; for (let i = 0; i < R; i++) { out[lo - R + i] = out[lo + i]; out[hi + R + i] = out[hi + i]; }
     }
 
     tendencies() {
-      const s = this, { NX, NY, L, N, E, Wt, u, v, T, p, lp, pu, pv, pc, U, V, D, W, phi, dps, dT, du, dv, dxC, dxV, dy, area, areaV, cosC, cosV, ds, ln, al, sum, pvq, ke, zs } = s, f0 = 2 * OMEGA * s.spin;
-      for (let c = 0; c < N; c++) { lp[c] = log(p[c]); dps[c] = 0; W[c] = 0; }
-      for (let j = 0, c = 0; j < NY; j++) for (let i = 0; i < NX; i++, c++) { const e = j * NX + E[i]; pu[c] = (p[c] + p[e]) / 2; if (j < NY - 1) { pv[c] = (p[c] + p[c + NX]) / 2; pc[c] = (p[c] + p[e] + p[c + NX] + p[e + NX]) / 4; } else { pv[c] = 0; pc[c] = p[c]; } }
+      const s = this, { NX, NY, L, N, R, M, edge, uw, vw, Tw, qw, pw, lp, pu, pv, pcI, U, V, D, W, phi, dps, dpw, dT, du, dv, dxC, dxV, dy, area, areaV, cosC, ds, ln, al, sum, pvq, ke, zw } = s, f0 = 2 * OMEGA * s.spin;
+      s.pad(s.p, 0, pw, 0); s.pad(s.zs, 0, zw, 0); if (s.fast) s.fast.pads(); else for (let k = 0; k < L; k++) { const o = k * N, m = k * M; s.pad(s.u, o, uw, m); s.pad(s.v, o, vw, m); s.pad(s.T, o, Tw, m); s.pad(s.q, o, qw, m); }
+      for (let j = 0; j < NY; j++) for (let c = edge + j * R - 2, e = c + NX + 3, top = j === NY - 1; c < e; c++) { const a = pw[c], b = pw[c + 1]; lp[c] = log(a); pu[c] = (a + b) / 2; pv[c] = top ? 0 : (a + pw[c + R]) / 2; pcI[c] = top ? 1 / a : 4 / (a + b + pw[c + R] + pw[c + R + 1]); }
+      if (s.fast) {
+        s.fast.flow(f0, s.p[0], dy, G, RD, KAP, A, s.dl); for (let k = 0; k < L; k++) s.smoothPoles(k);
+        for (let j = 0; j < NY; j++) s.smoothRow(dps, j * NX, j); return;
+      }
+      dpw.fill(0); sum.fill(0);
       // Mass flow, and how much piles up in each cell
-      for (let k = 0; k < L; k++) for (let j = 0, c = 0, o = k * N; j < NY; j++) {
-        const ia = 1 / area[j];
-        for (let i = 0; i < NX; i++, c++) { U[o + c] = u[o + c] * pu[c] * dy; V[o + c] = v[o + c] * pv[c] * dxV[j]; }
-        c -= NX; for (let i = 0; i < NX; i++, c++) { const d = (U[o + c] - U[o + j * NX + Wt[i]] + V[o + c] - (j ? V[o + c - NX] : 0)) * ia; D[o + c] = d; dps[c] -= d * ds[k]; }
+      for (let k = 0; k < L; k++) for (let j = 0; j < NY; j++) {
+        const m = k * M, c0 = edge + j * R, ia = 1 / area[j], dx = dxV[j], d = ds[k];
+        for (let c = c0 - 2, e = c0 + NX + 1; c < e; c++) { U[m + c] = uw[m + c] * pu[c] * dy; V[m + c] = vw[m + c] * pv[c] * dx; }
+        for (let c = c0, e = c0 + NX + 1; c < e; c++) { const a = m + c, x = (U[a] - U[a - 1] + V[a] - V[a - R]) * ia; D[a] = x; dpw[c] -= x * d; }
       }
       // Vertical motion and heights
-      sum.fill(0);
-      for (let k = 0; k < L; k++) for (let c = 0, o = k * N, t = s.SIG[k + 1]; c < N; c++) { sum[c] += D[o + c] * ds[k]; W[o + N + c] = k === L - 1 ? 0 : -sum[c] - t * dps[c]; }
-      for (let c = 0; c < N; c++) sum[c] = G * zs[c];
-      for (let k = L - 1; k >= 0; k--) for (let c = 0, o = k * N; c < N; c++) { const rt = RD * T[o + c] * (1 + 0.608 * s.q[o + c]); phi[o + c] = sum[c] + al[k] * rt; sum[c] += rt * ln[k]; }
+      for (let k = 0; k < L; k++) { const m = k * M, d = ds[k], t = s.SIG[k + 1]; for (let j = 0; j < NY; j++) for (let c = edge + j * R, e = c + NX + 1; c < e; c++) { sum[c] += D[m + c] * d; W[m + M + c] = k === L - 1 ? 0 : -sum[c] - t * dpw[c]; } }
+      for (let c = 0; c < M; c++) sum[c] = G * zw[c];
+      for (let k = L - 1; k >= 0; k--) { const m = k * M, x = al[k], y = ln[k]; for (let j = 0; j < NY; j++) for (let c = edge + j * R, e = c + NX + 1; c < e; c++) { const rt = RD * Tw[m + c] * (1 + 0.608 * qw[m + c]); phi[m + c] = sum[c] + x * rt; sum[c] += rt * y; } }
       sum.fill(0);
       for (let k = 0; k < L; k++) {
-        const o = k * N, up = k ? -N : 0, dn = k < L - 1 ? N : 0, h = 0.5 / ds[k];
+        const o = k * N, m = k * M, up = k ? -M : 0, dn = k < L - 1 ? M : 0, dk = ds[k], idk = 1 / dk, h = 0.5 / dk, lnk = ln[k], alk = al[k] * dk;
         // Spin of the flow plus spin of the planet, per unit mass, at cell corners
-        let ns = 0, ss = 0; for (let i = 0; i < NX; i++) { ns += u[o + N - NX + i]; ss += u[o + i]; }
-        const qs = (-ss * dxC[0] / areaV[NY - 1] - f0) / p[0];
-        for (let j = 0, c = 0; j < NY; j++) {
-          const f = f0 * (j < NY - 1 ? sin(s.lat[j] + s.dp / 2) : 1), ia = 1 / areaV[j], top = j === NY - 1;
-          for (let i = 0; i < NX; i++, c++) pvq[c] = ((top ? ns * dxC[j] * ia : ((v[o + j * NX + E[i]] - v[o + c]) * dy - u[o + c + NX] * dxC[j + 1] + u[o + c] * dxC[j]) * ia) + f) / pc[c];
+        let ns = 0, ss = 0; for (let i = 0; i < NX; i++) { ns += uw[m + edge + (NY - 1) * R + i]; ss += uw[m + edge + i]; }
+        pvq.fill((-ss * dxC[0] / areaV[NY - 1] - f0) / s.p[0], edge - R - 1, edge - R + NX);
+        for (let j = 0; j < NY; j++) {
+          const top = j === NY - 1, f = top ? f0 + ns * dxC[j] / areaV[j] : f0 * s.sinV[j], ia = 1 / areaV[j], xa = dxC[j], xb = top ? 0 : dxC[j + 1], c0 = edge + j * R;
+          if (top) for (let c = c0 - 1, e = c0 + NX; c < e; c++) pvq[c] = f * pcI[c];
+          else for (let c = c0 - 1, e = c0 + NX; c < e; c++) { const a = m + c; pvq[c] = (((vw[a + 1] - vw[a]) * dy - uw[a + R] * xb + uw[a] * xa) * ia + f) * pcI[c]; }
+          for (let c = c0, e = c0 + NX + 1; c < e; c++) { const a = uw[m + c], b = uw[m + c - 1], x = vw[m + c], y = j ? vw[m + c - R] : 0; ke[c] = 0.25 * (a * a + b * b + x * x + y * y); }
         }
-        for (let j = 0, c = 0; j < NY; j++) for (let i = 0; i < NX; i++, c++) { const a = u[o + c], b = u[o + j * NX + Wt[i]], x = v[o + c], y = j ? v[o + c - NX] : 0; ke[c] = 0.25 * (a * a + b * b + x * x + y * y); }
-        for (let j = 0, c = 0; j < NY; j++) {
-          const ia = 1 / area[j], ix = 1 / dxC[j], iy = 1 / dy, vb = 0.25 / (cosC[j] * A * s.dl);
-          for (let i = 0; i < NX; i++, c++) {
-            const e = j * NX + E[i], w = j * NX + Wt[i], a = o + c, ae = o + e, aw = o + w, S = j ? NX : 0, Nn = j < NY - 1 ? NX : 0, t = T[a], ip = 1 / p[c], Vs = j ? V[a - NX] : 0;
+        for (let j = 0; j < NY; j++) {
+          const ia = 0.5 / area[j], ix = 1 / dxC[j], iy = 1 / dy, vb = 0.25 / (cosC[j] * A * s.dl), c0 = edge + j * R, top = j === NY - 1; let n = o + j * NX;
+          for (let c = c0, e = c0 + NX; c < e; c++, n++) {
+            const a = m + c, t = Tw[a], te = Tw[a + 1], u = uw[a], v = vw[a], vs = j ? vw[a - R] : 0, Ua = U[a], Uw = U[a - 1], Va = V[a], Vs = V[a - R], l = lp[c], le = lp[c + 1], ln1 = top ? l : lp[c + R], ls = j ? lp[c - R] : l, wt = W[a], wb = W[a + M], ip = 1 / pw[c], K = KAP * t * (1 + 0.608 * qw[a]);
             // Heat carried by wind, and warming where air is compressed
-            const wt = W[a], wb = W[a + N];
-            const omega = -(ln[k] * sum[c] + al[k] * D[a] * ds[k]) * ip / ds[k] + 0.5 * (u[a] * (lp[e] - lp[c]) * ix + u[aw] * (lp[c] - lp[w]) * ix + v[a] * (lp[c + Nn] - lp[c]) * iy + (j ? v[a - NX] * (lp[c] - lp[c - S]) * iy : 0));
-            dT[a] = -0.5 * ip * ia * (U[a] * (T[ae] - t) + U[aw] * (t - T[aw]) + V[a] * (T[a + Nn] - t) + Vs * (t - T[a - S])) - h * ip * (wb * (T[a + dn] - t) + wt * (t - T[a + up])) + KAP * t * (1 + 0.608 * s.q[a]) * omega;
+            const omega = -(lnk * sum[c] + alk * D[a]) * ip * idk + 0.5 * ((u * (le - l) + uw[a - 1] * (l - lp[c - 1])) * ix + (v * (ln1 - l) + vs * (l - ls)) * iy);
+            dT[n] = -ip * (ia * (Ua * (te - t) + Uw * (t - Tw[a - 1]) + Va * (Tw[a + R] - t) + Vs * (t - Tw[a - R])) + h * (wb * (Tw[a + dn] - t) + wt * (t - Tw[a + up]))) + K * omega;
             // East-west wind: turning, pressure push, height push, vertical carry
-            const qa = j ? pvq[c - NX] : qs, vv = (V[a] + V[ae] + (j ? V[a - NX] + V[ae - NX] : 0)) * vb;
-            const W1 = 0.5 * (wt + W[ae]), W2 = 0.5 * (wb + W[ae + N]);
-            du[a] = 0.5 * (pvq[c] + qa) * vv - (phi[ae] - phi[a] + ke[e] - ke[c]) * ix - RD * 0.5 * (T[a] + T[ae]) * (lp[e] - lp[c]) * ix - h / pu[c] * (W2 * (u[a + dn] - u[a]) + W1 * (u[a] - u[a + up]));
-            if (j < NY - 1) {
-              const n = c + NX, an = o + n, uu = 0.25 * (U[a] + U[aw] + U[an] + U[o + n - c + w]) * iy, X1 = 0.5 * (wt + W[an]), X2 = 0.5 * (wb + W[an + N]);
-              dv[a] = -0.5 * (pvq[c] + pvq[w]) * uu - (phi[an] - phi[a] + ke[n] - ke[c]) * iy - RD * 0.5 * (T[a] + T[an]) * (lp[n] - lp[c]) * iy - h / pv[c] * (X2 * (v[a + dn] - v[a]) + X1 * (v[a] - v[a + up]));
-            } else dv[a] = 0;
+            du[n] = 0.5 * (pvq[c] + pvq[c - R]) * (Va + V[a + 1] + Vs + V[a - R + 1]) * vb - (phi[a + 1] - phi[a] + ke[c + 1] - ke[c] + RD * 0.5 * (t + te) * (le - l)) * ix - 0.5 * h / pu[c] * ((wb + W[a + M + 1]) * (uw[a + dn] - u) + (wt + W[a + 1]) * (u - uw[a + up]));
+            if (top) dv[n] = 0;
+            else dv[n] = -0.125 * (pvq[c] + pvq[c - 1]) * (Ua + Uw + U[a + R] + U[a + R - 1]) * iy - (phi[a + R] - phi[a] + ke[c + R] - ke[c] + RD * 0.5 * (t + Tw[a + R]) * (ln1 - l)) * iy - 0.5 * h / pv[c] * ((wb + W[a + M + R]) * (vw[a + dn] - v) + (wt + W[a + R]) * (v - vw[a + up]));
+            sum[c] += D[a] * dk;
           }
         }
-        for (let c = 0; c < N; c++) sum[c] += D[o + c] * ds[k];
-        for (let j = 0; j < NY; j++) if (s.pole[j]) { const b = o + j * NX; s.smoothRow(du, b, j); s.smoothRow(dT, b, j); if (j < NY - 1) s.smoothRow(dv, b, j); }
+        s.smoothPoles(k);
       }
+      for (let j = 0, n = 0; j < NY; j++) for (let i = 0, c = edge + j * R; i < NX; i++) dps[n++] = dpw[c++];
       for (let j = 0; j < NY; j++) s.smoothRow(dps, j * NX, j);
     }
 
-    moistureFlow(dt) { // second-order limited transport that never makes negative vapour
-      const s = this, { NX, NY, L, N, E, Wt, U, V, W, q, q2, p, area, ds } = s, lim = (a, b) => a * b > 0 ? 2 * a * b / (a + b) : 0;
-      for (let k = 0; k < L; k++) for (let j = 0, c = 0, o = k * N; j < NY; j++) for (let i = 0; i < NX; i++, c++) {
-        const a = o + c, r = dt / (p[c] * area[j]), z = dt / (p[c] * ds[k]), b = j * NX + o, e = b + E[i], w = b + Wt[i], ee = b + E[E[i]], ww = b + Wt[Wt[i]], x = q[a]; let d = 0;
-        const fl = (cr, up, x0, dnv) => cr * (x0 + 0.5 * (1 - cr) * lim(x0 - up, dnv - x0) - x);
-        let f = U[w]; if (f > 0) d += fl(min(0.9, f * r), q[ww], q[w], x);
-        f = U[a]; if (f < 0) d += fl(min(0.9, -f * r), q[ee], q[e], x);
-        if (j) { f = V[a - NX]; if (f > 0) d += fl(min(0.9, f * r), j > 1 ? q[a - 2 * NX] : q[a - NX], q[a - NX], x); }
-        if (j < NY - 1) { f = V[a]; if (f < 0) d += fl(min(0.9, -f * r), j < NY - 2 ? q[a + 2 * NX] : q[a + NX], q[a + NX], x); }
-        if (k) { f = W[a]; if (f > 0) d += fl(min(0.9, f * z), k > 1 ? q[a - 2 * N] : q[a - N], q[a - N], x); }
-        if (k < L - 1) { f = W[a + N]; if (f < 0) d += fl(min(0.9, -f * z), k < L - 2 ? q[a + 2 * N] : q[a + N], q[a + N], x); }
-        q2[a] = max(1e-7, x + d);
+    moistureFlow(dt) { // second-order limited transport that never makes negative vapour; each face feeds only the cell it blows into
+      if (this.fast) { this.fast.moist(dt); return; }
+      const { NX, NY, L, N, R, M, edge, U, V, W, q, qw: Q, pw, area, ds, gain } = this;
+      const face = (cr, up, x, to) => { if (cr > 0.9) cr = 0.9; const a = x - up, b = to - x, ab = a * b; return cr * (x + (ab > 0 ? (1 - cr) * ab / (a + b) : 0) - to); };
+      for (let k = 0; k < L; k++) {
+        const m = k * M, z = dt / ds[k], u1 = k ? m - M : m, u2 = k > 1 ? u1 - M : u1, d1 = k < L - 1 ? m + M : m, d2 = k < L - 2 ? d1 + M : d1; gain.fill(0);
+        for (let j = 0; j < NY; j++) {
+          const r = dt / area[j], rn = j < NY - 1 ? dt / area[j + 1] : 0, c0 = edge + j * R;
+          for (let c = c0 - 1, e = c0 + NX; c < e; c++) { const a = m + c, f = U[a]; if (f > 0) gain[c + 1] += face(f * r / pw[c + 1], Q[a - 1], Q[a], Q[a + 1]); else if (f < 0) gain[c] += face(-f * r / pw[c], Q[a + 2], Q[a + 1], Q[a]); }
+          for (let c = c0, e = c0 + NX; c < e; c++) {
+            const a = m + c, x = Q[a]; let f = V[a]; if (f > 0) gain[c + R] += face(f * rn / pw[c + R], Q[a - R], x, Q[a + R]); else if (f < 0) gain[c] += face(-f * r / pw[c], Q[a + 2 * R], Q[a + R], x);
+            f = W[a]; if (f > 0) gain[c] += face(f * z / pw[c], Q[u2 + c], Q[u1 + c], x); f = W[a + M]; if (f < 0) gain[c] += face(-f * z / pw[c], Q[d2 + c], Q[d1 + c], x);
+          }
+        }
+        for (let j = 0, n = k * N; j < NY; j++) for (let i = 0, c = edge + j * R; i < NX; i++, c++, n++) { const x = Q[m + c] + gain[c]; q[n] = x > 1e-7 ? x : 1e-7; }
       }
-      s.q = q2; s.q2 = q;
     }
 
     step() {
       const s = this, nu = 0.06; s.tendencies();
       if (s.count % 2 === 0) s.moistureFlow(DT * 2);
       const dt = s.first ? DT : 2 * DT; s.first = false;
-      for (const [n, d] of [['u', s.du], ['v', s.dv], ['T', s.dT], ['p', s.dps]]) {
-        const now = s[n], old = s[n + 'm']; // leapfrog with a light time filter
-        for (let c = 0, m = now.length; c < m; c++) { const x = old[c] + dt * d[c], y = now[c]; old[c] = y + nu * (x - 2 * y + old[c]); now[c] = x; }
-      }
+      for (const [now, old, d] of s.pairs) if (s.fast) s.fast.leap(now.byteOffset, old.byteOffset, d.byteOffset, dt, nu, now.length); else leap(now, old, d, dt, nu);
       s.count++; s.time += DT; s.hour = (s.hour + DT / 3600) % 24; s.doy = (s.doy + DT / 86400) % 365;
       if (s.count % NP === 0) s.physics();
     }
@@ -170,21 +199,21 @@
     }
 
     physics() {
-      const s = this, { N, NX, NY, L, E, W, T, q, u, v, p, ts, land, ds, sm, exn, SIG, dials } = s;
+      const s = this, { N, NX, NY, L, E, W, T, q, u, v, p, ts, land, ds, sm, exn, SIG, dials, R, M: MW, edge, dryUp, half, mid0, mid1, rain: rainF, veg, zs, snow, soil, iceF, sst, drag, cloud, cloudHi, sinkW, mix1, mix2, sinC, cosC } = s;
       s.ub.set(u); s.vb.set(v); s.Tb.set(T);
       s.spin += clamp(dials.spin - s.spin, -DTP / 43200, DTP / 43200); s.mountains(); s.sea(false);
       const de = s.declination(), sd = sin(de), cd = cos(de), sun = S0 * dials.sun / 100, tp = s.tp, qr = s.qr, tau = new Float64Array(L), down = new Float64Array(L + 1), Bk = new Float64Array(L), cl = new Float64Array(L), gh = 0.2 * log(dials.co2), dir = s.spin < 0 ? -1 : 1;
       s.sub = [PI - dir * s.hour / 24 * 2 * PI, de]; // point with the sun overhead
       for (let j = 0, c = 0; j < NY; j++) for (let i = 0; i < NX; i++, c++) {
         const ps = p[c], b = (L - 1) * N + c, M = ps / G, w = (j * NX) + s.Wt[i], ub = (u[b] + u[(L - 1) * N + w]) / 2, vb = (v[b] + (j ? v[b - NX] : 0)) / 2;
-        const wet = land[c] < 0.5, ice = wet && s.iceF[c] > 0.5, open = wet && !ice; let rain = 0;
+        const wet = land[c] < 0.5, ice = wet && iceF[c] > 0.5, open = wet && !ice; let rain = 0;
         // Convection: relax unstable columns toward a moist adiabat, raining out the surplus
-        s.sinkW[c] += (W[4 * N + c] - s.sinkW[c]) * DTP / 86400; const ent = TUNE.ent * clamp(1 + TUNE.sink * s.sinkW[c], 0.5, 3); // sinking air smothers storms, rising air helps them
+        sinkW[c] += (W[4 * MW + edge + j * R + i] - sinkW[c]) * DTP / 86400; const ent = TUNE.ent * clamp(1 + TUNE.sink * sinkW[c], 0.5, 3); // sinking air smothers storms, rising air helps them
         let t = T[b], qq = q[b], P = ps * sm[L - 1], kt = L, sat = false; tp[L - 1] = t;
         for (let k = L - 2; k >= 1; k--) {
           const P2 = ps * sm[k], a = k * N + c;
-          if (!sat) { const td = t * (P2 / P) ** KAP; if (qsat(td, P2) < qq) sat = true; else t = td; }
-          if (sat) { const n = 2, dl = log(P2 / P) / n; for (let z = 0; z < n; z++) { const pm = P * exp(dl * (z + 0.5)), r = qsat(t, pm); let g = RD * t / CP * (1 + LV * r / (RD * t)) / (1 + LV * LV * r * 0.622 / (CP * RD * t * t)); const th = t + g * dl / 2, r2 = qsat(th, pm); g = RD * th / CP * (1 + LV * r2 / (RD * th)) / (1 + LV * LV * r2 * 0.622 / (CP * RD * th * th)); t += g * dl; } }
+          if (!sat) { const td = t * dryUp[k]; if (qsat(td, P2) < qq) sat = true; else t = td; }
+          if (sat) { const n = 2, dl = half[k]; for (let z = 0; z < n; z++) { const pm = P * (z ? mid1[k] : mid0[k]), r = qsat(t, pm); let g = RD * t / CP * (1 + LV * r / (RD * t)) / (1 + LV * LV * r * 0.622 / (CP * RD * t * t)); const th = t + g * dl / 2, r2 = qsat(th, pm); g = RD * th / CP * (1 + LV * r2 / (RD * th)) / (1 + LV * LV * r2 * 0.622 / (CP * RD * th * th)); t += g * dl; } }
           if (sat) { const a1 = k * N + c; t -= ent * LV / CP * max(0, qsat(T[a1], P2) - q[a1]); } // rising air mixes with its surroundings, so dry air stifles storms
           tp[k] = t; P = P2;
           if (t > T[a] - 0.1) kt = k; else if (sat) break;
@@ -205,36 +234,36 @@
           else if (fall > 0 && q[a] < 0.85 * qs) { const x = min(fall / (ds[k] * M), 0.25 * (0.85 * qs - q[a]) / (1 + LV * LV * qs / (CP * 461.5 * T[a] * T[a]))); q[a] += x; T[a] -= LV / CP * x; fall -= x * ds[k] * M; }
           const rh = q[a] / qs, rc = k > 6 ? 0.82 : 0.72, f = clamp((rh - rc) / (1 - rc), 0, 1); cl[k] = f * f; if (k > 6) lowC = max(lowC, cl[k]); else if (k > 3) midC = max(midC, cl[k]); else if (k > 0) hiC = max(hiC, cl[k]);
         }
-        rain += fall; const rate = rain * 86400 / DTP; s.rain[c] += (rate - s.rain[c]) * 0.15;
+        rain += fall; const rate = rain * 86400 / DTP; rainF[c] += (rate - rainF[c]) * 0.15;
         if (open) { const inv = T[(L - 3) * N + c] / exn[L - 3] - ts[c] * (1e5 / ps) ** KAP; lowC = max(lowC, clamp((inv - 11) / 14, 0, 0.75)); }
-        hiC = max(hiC, clamp(s.rain[c] / 22, 0, 0.7)); midC = max(midC, clamp(s.rain[c] / 30, 0, 0.6));
-        const ct = 1 - (1 - 0.75 * lowC) * (1 - 0.8 * midC) * (1 - 0.55 * hiC); const quick = s.count <= NP ? 1 : 0.2; s.cloud[c] += (ct - s.cloud[c]) * quick; s.cloudHi[c] += (max(hiC, midC) - s.cloudHi[c]) * quick;
+        hiC = max(hiC, clamp(rainF[c] / 22, 0, 0.7)); midC = max(midC, clamp(rainF[c] / 30, 0, 0.6));
+        const ct = 1 - (1 - 0.75 * lowC) * (1 - 0.8 * midC) * (1 - 0.55 * hiC); const quick = s.count <= NP ? 1 : 0.2; cloud[c] += (ct - cloud[c]) * quick; cloudHi[c] += (max(hiC, midC) - cloudHi[c]) * quick;
         // Sunlight
-        const mu = max(0, s.sinC[j] * sd + s.cosC[j] * cd * cos((i + 0.5) * s.dl - s.sub[0])), warm = ts[c] - 273.15, snowy = land[c] > 0.5 ? clamp(s.snow[c] / 12, 0, 1) : 0;
-        const alb = ice ? (warm > -1 ? 0.5 : 0.65) : wet ? 0.07 : (0.32 - 0.17 * s.veg[c]) * (1 - snowy) + snowy * (0.72 - 0.3 * s.veg[c]);
-        const S = sun * mu, abs1 = 0.2, sfcDown = S * (1 - abs1 - 0.06) * (1 - 0.56 * s.cloud[c]), swNet = sfcDown * (1 - alb);
+        const mu = max(0, sinC[j] * sd + cosC[j] * cd * cos((i + 0.5) * s.dl - s.sub[0])), warm = ts[c] - 273.15, snowy = land[c] > 0.5 ? clamp(snow[c] / 12, 0, 1) : 0;
+        const alb = ice ? (warm > -1 ? 0.5 : 0.65) : wet ? 0.07 : (0.32 - 0.17 * veg[c]) * (1 - snowy) + snowy * (0.72 - 0.3 * veg[c]);
+        const S = sun * mu, abs1 = 0.2, sfcDown = S * (1 - abs1 - 0.06) * (1 - 0.56 * cloud[c]), swNet = sfcDown * (1 - alb);
         // Infrared, one broad band: vapour, greenhouse gas and cloud all trap heat
-        down[0] = 0; for (let k = 0; k < L; k++) { const a = k * N + c, t4 = T[a] * T[a]; Bk[k] = SB * t4 * t4; tau[k] = exp(-(0.8678 + 1997.9 * q[a] + gh + (k > 0 ? 1.1 * cl[k] + 0.9 * s.cloud[c] * (k > 5 ? 1 : 0.35) : 0)) * ds[k] * ps * 1e-5); down[k + 1] = down[k] * tau[k] + Bk[k] * (1 - tau[k]); }
+        down[0] = 0; for (let k = 0; k < L; k++) { const a = k * N + c, t4 = T[a] * T[a]; Bk[k] = SB * t4 * t4; tau[k] = exp(-(0.8678 + 1997.9 * q[a] + gh + (k > 0 ? 1.1 * cl[k] + 0.9 * cloud[c] * (k > 5 ? 1 : 0.35) : 0)) * ds[k] * ps * 1e-5); down[k + 1] = down[k] * tau[k] + Bk[k] * (1 - tau[k]); }
         // Surface exchange
         const spd = sqrt(ub * ub + vb * vb + 9), tl = T[b] / exn[L - 1], stable = tl > ts[c] ? 1 / (1 + 6 * (tl - ts[c]) / spd) : 1, rho = ps / (RD * T[b]);
-        const ch = (wet ? 0.0013 : 0.0035) * stable * spd * rho, beta = wet ? 1 : s.snow[c] > 1 ? 0.7 : min(1, s.soil[c] / 100) * (0.35 + 0.65 * s.veg[c]);
-        s.drag[c] = (wet ? TUNE.cdSea : TUNE.cdLand + 0.004 * min(1, s.zs[c] / 1500)) * spd * rho * G / (ps * ds[L - 1]) * (stable > 0.5 ? 1 : 0.7);
+        const ch = (wet ? 0.0013 : 0.0035) * stable * spd * rho, beta = wet ? 1 : snow[c] > 1 ? 0.7 : min(1, soil[c] / 100) * (0.35 + 0.65 * veg[c]);
+        drag[c] = (wet ? TUNE.cdSea : TUNE.cdLand + 0.004 * min(1, zs[c] / 1500)) * spd * rho * G / (ps * ds[L - 1]) * (stable > 0.5 ? 1 : 0.7);
         const qg = qsat(ts[c], ps), ev = ch * beta * (qg - q[b]), LE = max(-2e-5, ev) * LV;
-        if (open) ts[c] = s.sst[c];
+        if (open) ts[c] = sst[c];
         else {
-          const C = ice ? 3e5 : snowy > 0.5 ? 2.5e5 : 4e5, hold = ice ? 2.5 : 0, t3 = ts[c] ** 3, dq = LV * ch * beta * qg * LV / (461.5 * ts[c] * ts[c]);
+          const C = ice ? 3e5 : snowy > 0.5 ? 2.5e5 : 4e5, hold = ice ? 2.5 : 0, t3 = ts[c] * ts[c] * ts[c], dq = LV * ch * beta * qg * LV / (461.5 * ts[c] * ts[c]);
           let d = (swNet + down[L] - SB * t3 * ts[c] - ch * CP * (ts[c] - tl) - LE + hold * (271.3 - ts[c])) / (C / DTP + 4 * SB * t3 + ch * CP + (LE > 0 ? dq : 0) + hold);
-          if ((ice || s.snow[c] > 1) && ts[c] + d > 273.15) { if (!ice) s.snow[c] = max(0, s.snow[c] - (ts[c] + d - 273.15) * C / 3.34e5 - (s.snow[c] < 5e3 ? 0.05 : 0)); d = 273.15 - ts[c]; }
+          if ((ice || snow[c] > 1) && ts[c] + d > 273.15) { if (!ice) snow[c] = max(0, snow[c] - (ts[c] + d - 273.15) * C / 3.34e5 - (snow[c] < 5e3 ? 0.05 : 0)); d = 273.15 - ts[c]; }
           ts[c] = clamp(ts[c] + d, 150, 350);
         }
         const lost = LE / LV * DTP, H = ch * CP * (ts[c] - tl) * DTP / (M * ds[L - 1] * CP); T[b] += clamp(H, -8, 8); q[b] = max(1e-7, q[b] + lost / (M * ds[L - 1]));
-        if (!wet) { if (T[b] < 272.5) s.snow[c] = min(9e3, s.snow[c] + rain); else s.soil[c] += rain; if (s.snow[c] < 1) s.soil[c] = clamp(s.soil[c] - max(0, lost), 0, 150); }
+        if (!wet) { if (T[b] < 272.5) snow[c] = min(9e3, snow[c] + rain); else soil[c] += rain; if (snow[c] < 1) soil[c] = clamp(soil[c] - max(0, lost), 0, 150); }
         // Apply infrared and sunlight to the air
         let up = SB * ts[c] ** 4, heat = 0; const wv = S * abs1;
         for (let k = L - 1; k >= 0; k--) { const a = k * N + c, up2 = up * tau[k] + Bk[k] * (1 - tau[k]), net = up - up2 + down[k] - down[k + 1] + wv * (k ? ds[k] : ds[k] * 1.5); heat = net * DTP / (M * ds[k] * CP); T[a] = clamp(T[a] + clamp(heat, -4, 4), 150, 345); up = up2; }
         s.olr = up;
         // Stirring near the ground: strong when the surface is warm, weak when the air is stable. Vapour stops rising into air that is already damp
-        for (const [k, mx, amt] of [[L - 1, s.mix1, TUNE.mix], [L - 2, s.mix2, 0.25]]) { const a = k * N + c, th = T[a] / exn[k], t2 = T[a - N] / exn[k - 1]; mx[c] = amt * (t2 < th + 0.5 ? 1 : 1 / (1 + (t2 - th) * 1.2)); const m = ds[k] * ds[k - 1] / (ds[k] + ds[k - 1]) * mx[c], dth = (t2 - th) * m, dq = (q[a - N] - q[a]) * m * (k === L - 2 ? clamp((TUNE.wet - q[a - N] / qsat(T[a - N], ps * sm[k - 1])) / 0.3, 0, 1) : 1); T[a] += dth / ds[k] * exn[k]; T[a - N] -= dth / ds[k - 1] * exn[k - 1]; q[a] = max(1e-7, q[a] + dq / ds[k]); q[a - N] = max(1e-7, q[a - N] - dq / ds[k - 1]); }
+        for (const [k, mx, amt] of [[L - 1, mix1, TUNE.mix], [L - 2, mix2, 0.25]]) { const a = k * N + c, th = T[a] / exn[k], t2 = T[a - N] / exn[k - 1]; mx[c] = amt * (t2 < th + 0.5 ? 1 : 1 / (1 + (t2 - th) * 1.2)); const m = ds[k] * ds[k - 1] / (ds[k] + ds[k - 1]) * mx[c], dth = (t2 - th) * m, dq = (q[a - N] - q[a]) * m * (k === L - 2 ? clamp((TUNE.wet - q[a - N] / qsat(T[a - N], ps * sm[k - 1])) / 0.3, 0, 1) : 1); T[a] += dth / ds[k] * exn[k]; T[a - N] -= dth / ds[k - 1] * exn[k - 1]; q[a] = max(1e-7, q[a] + dq / ds[k]); q[a - N] = max(1e-7, q[a - N] - dq / ds[k - 1]); }
         for (let k = L - 2; k > 0; k--) { const a = k * N + c, x = T[a] / exn[k], y = T[a - N] / exn[k - 1]; if (y < x) { const m = (x * ds[k] + y * ds[k - 1]) / (ds[k] + ds[k - 1]); T[a] = m * exn[k]; T[a - N] = m * exn[k - 1]; } }
       }
       s.friction(); s.smooth(); s.mixPoles(); s.hurricanes();
@@ -253,14 +282,11 @@
     }
 
     smooth() { // remove ripples only one or two cells wide
-      const s = this, { NX, NY, L, N, E, Wt } = s, w = TUNE.kd / 4, r = s.q2;
+      const s = this, { NX, NY, L, N, R, edge, zs, sm, uw: r } = s, w = TUNE.kd / 4; if (s.fast) { s.fast.ripple(w); return; }
       for (const f of [s.u, s.v, s.T]) for (let k = 0; k < L; k++) {
-        const o = k * N, terr = f === s.T ? 0.0065 * s.sm[k] : 0, ny = f === s.v ? NY - 1 : NY;
-        for (let c = 0; c < N; c++) r[c] = f[o + c] + terr * s.zs[c];
-        for (let j = 0, c = 0; j < ny; j++) for (let i = 0; i < NX; i++, c++) {
-          const b = j * NX, e = E[i], x = Wt[i]; let d = r[b + E[e]] + r[b + Wt[x]] - 4 * (r[b + e] + r[b + x]) + 6 * r[c];
-          if (j > 1 && j < ny - 2) d += r[c + 2 * NX] + r[c - 2 * NX] - 4 * (r[c + NX] + r[c - NX]) + 6 * r[c];
-          f[o + c] -= w * d;
+        const o = k * N, terr = f === s.T ? 0.0065 * sm[k] : 0, ny = f === s.v ? NY - 1 : NY; s.pad(f, o, r, 0); if (terr) { s.pad(zs, 0, s.vw, 0); for (let c = 0, z = s.vw, e = s.M; c < e; c++) r[c] += terr * z[c]; }
+        for (let j = 0, n = o; j < ny; j++) for (let c = edge + j * R, e = c + NX, mid = j > 1 && j < ny - 2; c < e; c++, n++) {
+          let d = r[c + 2] + r[c - 2] - 4 * (r[c + 1] + r[c - 1]) + 6 * r[c]; if (mid) d += r[c + 2 * R] + r[c - 2 * R] - 4 * (r[c + R] + r[c - R]) + 6 * r[c]; f[n] -= w * d;
         }
       }
     }
@@ -316,7 +342,7 @@
     // Brush: lat, lon in radians, size in km, push in m/s
     paint(lat, lon, kind, amt, size = 1100, du = 0, dv = 0) {
       const s = this, { NX, NY, N, L } = s, x0 = cos(lat) * cos(lon), y0 = cos(lat) * sin(lon), z0 = sin(lat);
-      for (let j = 0, c = 0; j < NY; j++) for (let i = 0; i < NX; i++, c++) {
+      for (let j = 0; j < NY; j++) if (abs(s.lat[j] - lat) * A / 1000 < size * 2.6) for (let i = 0, c = j * NX; i < NX; i++, c++) {
         const l = (i + 0.5) * s.dl, d = Math.acos(clamp(s.cosC[j] * (x0 * cos(l) + y0 * sin(l)) + s.sinC[j] * z0, -1, 1)) * A / 1000 / size, g = exp(-d * d) * amt; if (g < 0.004) continue;
         if (kind === 'warm' || kind === 'cool') { const t = kind === 'warm' ? 6 * g : -6 * g; for (let k = 3; k < L; k++) { s.T[k * N + c] += t; s.Tm[k * N + c] += t; } s.ts[c] += t; if (s.land[c] < 0.5) { s.anom[c] += t * 0.6; s.sst[c] = clamp(s.sst[c] + t * 0.6, 271.35, 309); } }
         else if (kind === 'moisten') for (let k = 3; k < L; k++) { const a = k * N + c, m = qsat(s.T[a], s.p[c] * s.sm[k]) * 1.02; s.q[a] += max(0, m - s.q[a]) * min(1, 3 * g); }
@@ -362,9 +388,9 @@
   }
   Object.assign(GlobeSim, { Runner, DEFAULTS, TUNE, DT, OMEGA, qsat, unpack });
   if (typeof importScripts === 'function' && typeof document === 'undefined') { // running as a background worker
-    importScripts('earth.js');
+    importScripts('earth.js', 'globe-kernel.js');
     const run = new Runner(root.EARTH, o => root.postMessage(o, Object.values(o).filter(v => v instanceof Float32Array).map(v => v.buffer)), 60);
     root.onmessage = e => run.tell(e.data);
   }
-  if (typeof module !== 'undefined') module.exports = GlobeSim; else root.GlobeSim = GlobeSim;
-})(typeof self !== 'undefined' ? self : this);
+  if (typeof module !== 'undefined') { require('./globe-kernel.js'); module.exports = GlobeSim; } else root.GlobeSim = GlobeSim;
+})(typeof self !== 'undefined' ? self : globalThis);

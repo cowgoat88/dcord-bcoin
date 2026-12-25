@@ -1,28 +1,8 @@
-/* Interface and drawing. Physics lives in sim.js, challenges in missions.js. */
+/* The side view: its dials, explanations and drawing. Physics is in sim.js, challenges in missions.js, shared controls in ui.js. */
 {
   'use strict';
   const Sim = WeatherSim, { NX, NZ, COAST } = Sim, { MISSIONS, TOWN } = WeatherMissions;
-  const $ = id => document.getElementById(id), cv = $('cv'), g = cv.getContext('2d');
-  const clamp = (v, a, b) => v < a ? a : v > b ? b : v, mix = (a, b, t) => a + (b - a) * t;
-  const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const store = { get(k) { try { return JSON.parse(localStorage.getItem('weather-' + k)); } catch { return null; } }, set(k, v) { try { localStorage.setItem('weather-' + k, JSON.stringify(v)); } catch { } } };
-
-  // ---------- units ----------
-  let us = store.get('us') ?? /^en-(US|LR)/.test(navigator.language || '');
-  const F = {
-    temp: c => us ? Math.round(c * 1.8 + 32) + ' °F' : c.toFixed(1) + ' °C',
-    diff: c => us ? (c * 1.8).toFixed(1) + ' °F' : c.toFixed(1) + ' °C',
-    speed: v => us ? Math.round(v * 2.237) + ' mph' : Math.round(v * 3.6) + ' km/h',
-    height: m => us ? (Math.round(m * 3.281 / 100) * 100).toLocaleString() + ' ft' : (Math.round(m / 50) * 50).toLocaleString() + ' m',
-    length: k => us ? (k * 0.6214).toFixed(1) + ' mi' : k.toFixed(1) + ' km',
-    rain: mm => us ? (mm / 25.4).toFixed(2) + ' in' : mm.toFixed(1) + ' mm',
-    lapse: v => us ? (v * 1.8 / 3.281).toFixed(1) + ' °F per 1,000 ft' : v.toFixed(1) + ' °C per km',
-    count: n => String(Math.floor(n)), pct: v => Math.round(v) + '%',
-    flow: v => Math.abs(v) < 0.5 ? 'Calm' : F.speed(Math.abs(v)) + (v > 0 ? ' from the sea' : ' from the land')
-  };
-  // Challenge text carries metric tokens such as {length:5}
-  const say = t => t.replace(/\{(\w+):([\d.]+)\}/g, (_, k, v) => F[k](+v));
-  const clockText = h => { const m = Math.floor(h * 6) * 10, H = Math.floor(m / 60) % 24, M = String(m % 60).padStart(2, '0'); return us ? ((H + 11) % 12 + 1) + ':' + M + (H < 12 ? ' am' : ' pm') : H + ':' + M; };
+  const { clamp, mix, F, clockText } = UI, calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // ---------- content ----------
   const DIALS = [
@@ -32,7 +12,8 @@
     ['humidity', 'Humidity', 10, 98, 1, F.pct, 'How close incoming air is to forming cloud.'],
     ['sea', 'Sea temperature', 0, 30, 1, v => F.temp(v), 'Warm water evaporates faster and heats the air.'],
     ['wind', 'Wind', -20, 20, 1, v => F.flow(v), 'Large-scale wind. Right of center blows in from the sea.'],
-    ['shear', 'Wind shear', 0, 30, 1, v => '+' + F.speed(v) + ' aloft', 'Extra wind high up. It tilts storms.']
+    ['shear', 'Wind shear', 0, 30, 1, v => '+' + F.speed(v) + ' aloft', 'Extra wind high up. It tilts storms.'],
+    ['hour', 'Time of day', 0, 23.9, 0.1, v => clockText(v), 'Jump the sun to another hour.']
   ];
   const PRESETS = [
     ['Rain on the mountain', { sun: 45, wind: 12, shear: 8, humidity: 86, air: 16, sea: 16, lapse: 6.5 }, 9],
@@ -66,79 +47,46 @@
   ];
 
   // ---------- state ----------
-  const done = store.get('done') || {};
-  let active = true, origin = null;
-  let sim, level = null, preset = 0, view = 'sky', tool = 'probe', rate = calm ? 0 : 60, lastRate = 60;
-  let probe = { x: 97, z: 11 }, held = 0, hours = 0, won = false, hints = 0, flash = 0, lastFlash = -9, bolt = null, seenStrike = 0;
-  const lift = new Float32Array(NX * NZ);
+  let active = false, origin = null, asked = null, sim, probe = { x: 97, z: 11 }, held = 0, hours = 0, won = false, flash = 0, lastFlash = -9, bolt = null, seenStrike = 0;
+  const lift = new Float32Array(NX * NZ), PUSHES = [['heat', 'Warmth'], ['vap', 'Water vapor'], ['load', 'Weight of water'], ['net', 'Total']];
+  const ui = UI.scene('', {
+    name: 'local', root: 'here', noun: 'hours', doneKey: 'done', menuTitle: 'Local: sea, town and mountain', dialTitle: 'Set the forces', freeOnly: 'hour', rate: calm ? 0 : 60,
+    dials: DIALS, presets: PRESETS, views: VIEWS, speeds: SPEEDS, tools: TOOLS, missions: MISSIONS,
+    canvas: '<canvas id="cv" tabindex="0" role="img" aria-label="Side view of the atmosphere over sea, town and mountain. Arrow keys move the probe, space pauses."></canvas>',
+    side: `<section class="pane" data-pane="place"><h2 id="where"></h2><p id="say"></p><div>${READS.map(([k, n, t]) => `<details><summary><span>${n}</span><b id="r-${k}"></b></summary><p>${t}</p></details>`).join('')}</div></section>
+<section class="pane" data-pane="charts"><h3>What lifts or sinks this air</h3>${PUSHES.map(([k, n]) => `<div class="push"><span>${n}</span><div><i id="p-${k}"></i></div><b id="pv-${k}"></b></div>`).join('')}<small>Right lifts, left sinks, in cm/s of speed gained each second.</small></section>
+<section class="pane" data-pane="charts"><h3>Air above the probe</h3><svg id="snd" role="img" aria-label="Temperature and dew point against height above the probe"></svg><p id="sndsay"></p><small>Red is temperature and blue is dew point. Where they touch, there is cloud. The dashed line is a bubble of surface air if it were lifted: wherever it runs to the right of red, it is warmer than its surroundings and keeps rising by itself.</small></section>
+<section class="pane" data-pane="charts"><h3>About this model</h3><small>It solves airflow, heat and moisture on a slice 72 km (45 mi) wide and 12 km (39,000 ft) tall, drawn stretched vertically. A slice cannot show the Earth's rotation, so there are no hurricanes, rotating storms or full-size fronts here. The numbers teach cause and effect; they do not forecast real weather.</small></section>`,
+    values: () => ({ ...sim.dials, hour: sim.hour }), normal: () => ui.level ? ui.level.start : asked || PRESETS[ui.preset][1],
+    dial(k, v) { if (k === 'hour') sim.hour = v; else sim.dials[k] = v; readouts(); },
+    intro: () => origin ? { title: 'Weather from ' + origin, back: true, brief: 'The dials were set from the globe. The landscape is always this sea, town and mountain; the weather is from there.' } : { title: 'Free play', brief: 'Turn a dial, or pick a brush and paint heat, moisture or wind into the sky.' },
+    changed(what) { if (what === 'tool') cv.style.touchAction = ui.tool === 'probe' ? 'pan-y' : 'none'; readouts(); },
+    load: id => load(id), units() { ui.render(); readouts(); }, show(on) { active = on; },
+    state: () => ({ view: ui.view, rate: ui.rate, preset: ui.preset, probe, level: ui.level ? ui.level.id : '', dials: { ...sim.dials }, hour: ui.level ? undefined : sim.hour }),
+    restore(s) { if (VIEWS[s.view]) ui.view = s.view; if (SPEEDS.some(r => r[0] === s.rate)) ui.rate = s.rate; if (PRESETS[s.preset]) ui.preset = s.preset; if (s.probe && Number.isFinite(s.probe.x) && Number.isFinite(s.probe.z)) probe = s.probe; load(s.level || '', s.dials, s.hour); }
+  });
+  const { $ } = ui, cv = $('cv'), g = cv.getContext('2d');
 
-  // ---------- controls ----------
-  $('dials').innerHTML = DIALS.map(([k, n, a, b, st, , why]) => `<label for="d-${k}"><span>${n}</span><b id="v-${k}"></b><input type="range" id="d-${k}" min="${a}" max="${b}" step="${st}"><small id="w-${k}">${why}</small></label>`).join('') +
-    `<label for="d-hour" id="hourwrap"><span>Time of day</span><b id="v-hour"></b><input type="range" id="d-hour" min="0" max="23.9" step="0.1"><small>Jump the sun to another hour.</small></label>`;
-  $('reads').innerHTML = READS.map(([k, n, t]) => `<details><summary><span>${n}</span><b id="r-${k}"></b></summary><p>${t}</p></details>`).join('');
-  $('pushes').innerHTML = [['heat', 'Warmth'], ['vap', 'Water vapor'], ['load', 'Weight of water'], ['net', 'Total']].map(([k, n]) => `<div class="push"><span>${n}</span><div><i id="p-${k}"></i></div><b id="pv-${k}"></b></div>`).join('') + '<p class="note">Right lifts, left sinks, in cm/s of speed gained each second.</p>';
-  $('preset').innerHTML = PRESETS.map((p, i) => `<option value="${i}">${p[0]}</option>`).join('');
-  const group = (el, items, attr) => $(el).innerHTML = items.map(([k, n]) => `<button data-${attr}="${k}">${n}</button>`).join('');
-  group('views', Object.entries(VIEWS).map(([k, v]) => [k, v.name]), 'view'); group('speeds', SPEEDS, 'rate'); group('tools', TOOLS, 'tool');
-
-  function press(el, attr, val) { for (const b of $(el).children) b.setAttribute('aria-pressed', b.dataset[attr] === String(val)); }
-  function showControls() {
-    $('levels').innerHTML = `<button data-l="" aria-pressed="${!level}">Free play</button>` + MISSIONS.map(m => `<button data-l="${m.id}" aria-pressed="${level === m}">${m.title}${done[m.id] ? ` <span aria-label="${done[m.id]} of 3 stars">${'★'.repeat(done[m.id])}</span>` : ''}</button>`).join('');
-    press('views', 'view', view); press('speeds', 'rate', rate); press('tools', 'tool', tool);
-    const v = VIEWS[view]; $('scale').hidden = view === 'sky';
-    if (v.stops) { $('sname').textContent = v.title; $('sbar').style.background = `linear-gradient(90deg,${v.stops})`; const e = v.ends(); $('sends').innerHTML = `<span>${e[0]}</span><span>${e[1]}</span>`; }
-    $('tools').hidden = !!level; $('hourwrap').hidden = !!level; $('goal').hidden = $('taskbtns').hidden = !level;
-    $('units').textContent = us ? 'Use °C and km/h' : 'Use °F and mph';
-    $('ttl').textContent = level ? level.title : origin ? 'Weather from ' + origin : 'Free play'; $('back').hidden = !origin; $('presetwrap').hidden = !!level || !!origin;
-    $('brief').textContent = level ? say(level.brief) : origin ? 'The dials below were set from the globe. The landscape stays the same sea, town and mountain; the weather is from there.' : 'Turn a dial, or pick a brush and paint heat, moisture or wind into the sky. Then try a challenge above.';
-    $('hint').hidden = !hints; if (level && hints) $('hint').textContent = say(level.hints.slice(0, hints).join(' '));
-    $('hintbtn').disabled = level && hints >= level.hints.length; $('hintbtn').textContent = hints ? 'Another hint' : 'Hint';
-    $('hintbtn').hidden = level && hints >= level.hints.length;
-    cv.style.touchAction = tool === 'probe' ? 'pan-y' : 'none';
-    for (const [k, , , , , f, why] of DIALS) {
-      const el = $('d-' + k), lock = !!level && level.lock.includes(k);
-      el.value = sim.dials[k]; el.disabled = lock; $('v-' + k).textContent = f(sim.dials[k]); $('w-' + k).textContent = lock ? 'Fixed for this challenge.' : why;
-    }
-  }
   function load(id, dials, hour, from) {
-    origin = from || null;
-    level = MISSIONS.find(m => m.id === id) || null; const p = PRESETS[preset];
+    origin = from || null; const level = MISSIONS.find(m => m.id === id) || null, p = PRESETS[ui.preset];
     const start = Object.assign({}, level ? level.start : p[1]), h = hour ?? (level ? level.hour : p[2]);
     if (sim) sim.reset(start, h); else sim = new Sim(start, h);
-    if (dials) for (const [k, , a, b] of DIALS) if (Number.isFinite(dials[k])) { sim.dials[k] = clamp(dials[k], a, b); if (!level) sim.live[k] = sim.dials[k]; }
+    if (dials) for (const [k, , a, b] of DIALS) if (k !== 'hour' && Number.isFinite(dials[k])) { sim.dials[k] = clamp(dials[k], a, b); if (!level) sim.live[k] = sim.dials[k]; }
+    asked = origin ? { ...sim.dials } : null;
     if (!level) { if (dials) sim.reset(sim.dials, h); for (let n = 0; n < 150; n++) sim.step(); }
-    held = hours = hints = seenStrike = 0; won = false; bolt = null; $('win').hidden = true; if (level) tool = 'probe';
-    seenStrike = sim.strikes.length; $('preset').value = preset;
-    const b = document.querySelector('#levels [aria-pressed=true]'); showControls(); readouts();
-    if (b) $('levels').querySelector('[aria-pressed=true]').scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    held = hours = 0; won = false; bolt = null; seenStrike = sim.strikes.length; cv.style.touchAction = 'pan-y'; ui.begin(level); readouts();
   }
 
-  $('levels').addEventListener('click', e => { const b = e.target.closest('button'); if (b) load(b.dataset.l); });
-  $('views').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { view = b.dataset.view; showControls(); } });
-  $('tools').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { tool = b.dataset.tool; showControls(); } });
-  const setRate = r => { if (rate) lastRate = rate; rate = r; showControls(); };
-  $('speeds').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setRate(+b.dataset.rate); });
-  $('dials').addEventListener('input', e => {
-    const k = e.target.id.slice(2), v = +e.target.value;
-    if (k === 'hour') { sim.hour = v; $('v-hour').textContent = clockText(v); return; }
-    sim.dials[k] = v; $('v-' + k).textContent = DIALS.find(d => d[0] === k)[5](v);
-  });
-  $('preset').addEventListener('change', e => { preset = +e.target.value; load(''); });
-  $('restart').addEventListener('click', () => load(level.id));
-  $('hintbtn').addEventListener('click', () => { hints++; showControls(); });
-  $('units').addEventListener('click', () => { us = !us; store.set('us', us); showControls(); readouts(); if (window.globeGame) globeGame.units(); });
-  $('win').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if (b.dataset.go === 'stay') $('win').hidden = true; else load(b.dataset.go); });
-
   // Pointer: probe or paint
-  let W = 0, H = 0, GY = 0, brush = null; // GY is the y of sea level
+  let W = 0, H = 0, GY = 0, brush = null; // GY is the y of sea ui.level
   const at = e => { const r = cv.getBoundingClientRect(); return { x: clamp((e.clientX - r.left) / r.width * NX, 0, NX - 0.01), z: clamp((GY - (e.clientY - r.top)) / GY * NZ, 0, NZ - 0.01) }; };
-  cv.addEventListener('pointerdown', e => { const p = at(e); probe = p; brush = { ...p, dx: 0, dz: 0, on: tool !== 'probe' }; try { cv.setPointerCapture(e.pointerId); } catch { } readouts(); });
+  cv.addEventListener('pointerdown', e => { const p = at(e); probe = p; brush = { ...p, dx: 0, dz: 0, on: ui.tool !== 'probe' }; try { cv.setPointerCapture(e.pointerId); } catch { } readouts(); });
   cv.addEventListener('pointermove', e => { if (!brush) return; const p = at(e); brush.dx = clamp(brush.dx + (p.x - brush.x) * 1.5, -25, 25); brush.dz = clamp(brush.dz + (p.z - brush.z) * 1.5, -20, 20); brush.x = p.x; brush.z = p.z; probe = p; });
   for (const n of ['pointerup', 'pointercancel']) cv.addEventListener(n, () => brush = null);
   cv.addEventListener('keydown', e => {
     const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key];
     if (d) { probe = { x: clamp(probe.x + d[0], 0, NX - 1), z: clamp(probe.z + d[1], 0, NZ - 1) }; readouts(); e.preventDefault(); }
-    if (e.key === ' ') { setRate(rate ? 0 : lastRate); e.preventDefault(); }
+    if (e.key === ' ') { ui.pause(); e.preventDefault(); }
   });
 
   // ---------- explanations ----------
@@ -164,9 +112,9 @@
     $('say').textContent = explain(p);
     set('temp', F.temp(p.T)); set('dew', F.temp(p.dew)); set('rh', F.pct(p.rh)); set('press', p.p.toFixed(1) + ' hPa');
     set('slope', Math.abs(p.push) < 0.3 ? 'Almost none' : F.speed(Math.abs(p.push)) + ' per hour ' + (p.push > 0 ? 'inland' : 'seaward'));
-    set('wind', F.flow(p.u)); set('vert', Math.abs(p.w) < 0.1 ? 'Level' : (p.w > 0 ? 'Rising ' : 'Sinking ') + (us ? Math.round(Math.abs(p.w) * 196.85).toLocaleString() + ' ft/min' : Math.abs(p.w).toFixed(1) + ' m/s'));
+    set('wind', F.flow(p.u)); set('vert', Math.abs(p.w) < 0.1 ? 'Level' : (p.w > 0 ? 'Rising ' : 'Sinking ') + (UI.us ? Math.round(Math.abs(p.w) * 196.85).toLocaleString() + ' ft/min' : Math.abs(p.w).toFixed(1) + ' m/s'));
     set('water', p.cloud + p.rain < 0.01 ? 'None' : p.cloud.toFixed(2) + ' + ' + p.rain.toFixed(2) + ' g/kg');
-    set('latent', Math.abs(p.latent) < 0.05 ? 'None' : (p.latent > 0 ? '+' : '−') + F.diff(Math.abs(p.latent)) + ' per hour'); set('ground', F.temp(p.surface));
+    set('latent', Math.abs(p.latent) < 0.05 ? 'None' : (p.latent > 0 ? '+' : '−') + F.diff(Math.abs(p.latent)) + ' per hour'); set('ground', F.temp(p.surface)); $('peek').textContent = $('where').textContent + ', ' + F.temp(p.T);
     const b = { heat: p.buoyHeat, vap: p.buoyVap, load: p.buoyLoad }; b.net = b.heat + b.vap + b.load;
     for (const k in b) {
       const w = Math.min(50, Math.sqrt(Math.abs(b[k])) * 14), el = $('p-' + k);
@@ -174,24 +122,19 @@
       $('pv-' + k).textContent = Math.abs(b[k]) < 0.05 ? '0' : (b[k] > 0 ? '+' : '−') + Math.abs(b[k]).toFixed(1);
     }
     $('clock').textContent = clockText(sim.hour);
-    if (view === 'press') VIEWS.press.ends().forEach((t, n) => $('sends').children[n].textContent = t);
-    if (document.activeElement !== $('d-hour')) $('d-hour').value = sim.hour; $('v-hour').textContent = clockText(sim.hour);
-    if (level) {
-      const v = level.measure(sim), f = F[level.unit];
-      $('gtext').textContent = f(v) + ' of ' + f(level.target); $('gbar').style.width = clamp(v / level.target * 100, 0, 100) + '%';
-      $('gheld').textContent = hours.toFixed(1) + ' h elapsed'; const n = level.note && level.note(sim);
-      $('gnote').textContent = n ? n.label + ': ' + F[n.unit](n.value) : `3 stars within ${level.par} hours`;
-    }
+    if (ui.view === 'press') VIEWS.press.ends().forEach((t, n) => $('sends').children[n].textContent = t);
+    ui.dial('hour', sim.hour, document.activeElement !== $('d-hour'));
+    if (ui.level) { const n = ui.level.note && ui.level.note(sim); ui.progress(ui.level.measure(sim), hours, n && n.label + ': ' + F[n.unit](n.value)); }
     sounding(i);
   }
   function sounding(i) {
-    const s = sim.sounding(i), el = $('snd'), w = el.clientWidth || 320, h = 330, L = 50, B = 26, top = 8;
+    const s = sim.sounding(i), el = $('snd'), w = el.clientWidth; if (!w) return; const h = 330, L = 50, B = 26, top = 8;
     const y = z => top + (1 - z / 12000) * (h - B - top), lean = 5.2, lo = -28, hi = 42; // °C of lean per km
     const x = (t, z) => L + (t + lean * z / 1000 - lo) / (hi - lo) * (w - L - 6);
     const path = a => a.map((t, n) => (n ? 'L' : 'M') + clamp(x(t, s.z[n]), L, w).toFixed(1) + ' ' + y(s.z[n]).toFixed(1)).join('');
     let o = '';
-    for (const km of [0, 3, 6, 9]) o += `<path d="M${L} ${y(km * 1000)}H${w}" stroke="var(--line)"/><text x="${L - 6}" y="${y(km * 1000) + 4}" text-anchor="end">${us ? Math.round(km * 3.281) + 'k ft' : km + ' km'}</text>`;
-    for (const t of (us ? [-6.67, 10, 26.67] : [-10, 10, 30])) o += `<path d="M${x(t, 0)} ${y(0)}L${x(t, 12000)} ${y(12000)}" stroke="var(--line)" stroke-dasharray="2 4"/><text x="${x(t, 0)}" y="${h - 6}" text-anchor="middle">${us ? Math.round(t * 1.8 + 32) + ' °F' : t + ' °C'}</text>`;
+    for (const km of [0, 3, 6, 9]) o += `<path d="M${L} ${y(km * 1000)}H${w}" stroke="var(--line)"/><text x="${L - 6}" y="${y(km * 1000) + 4}" text-anchor="end">${UI.us ? Math.round(km * 3.281) + 'k ft' : km + ' km'}</text>`;
+    for (const t of (UI.us ? [-6.67, 10, 26.67] : [-10, 10, 30])) o += `<path d="M${x(t, 0)} ${y(0)}L${x(t, 12000)} ${y(12000)}" stroke="var(--line)" stroke-dasharray="2 4"/><text x="${x(t, 0)}" y="${h - 6}" text-anchor="middle">${UI.us ? Math.round(t * 1.8 + 32) + ' °F' : t + ' °C'}</text>`;
     o = `<clipPath id="cl"><rect x="${L}" y="0" width="${w - L}" height="${h - B}"/></clipPath>` + o;
     if (s.lcl) o += `<path d="M${L} ${y(s.lcl)}H${w}" stroke="var(--soft)"/><text x="${L + 6}" y="${y(s.lcl) - 5}">Cloud base if lifted</text>`;
     o += `<g clip-path="url(#cl)" fill="none" stroke-width="3" stroke-linejoin="round"><path d="${path(s.D)}" stroke="var(--wet)"/><path d="${path(s.T)}" stroke="var(--hot)"/><path d="${path(s.P)}" stroke="var(--ink)" stroke-width="2" stroke-dasharray="6 5"/></g>`;
@@ -202,14 +145,11 @@
 
   // ---------- challenge progress ----------
   function score() {
-    if (!level || won) return;
+    if (!ui.level || won) return;
     hours += Sim.DT / 3600;
-    held = level.measure(sim) >= level.target ? held + Sim.DT : 0;
-    if (!held || held <= level.hold * 3600) return;
-    won = true; const st = level.stars(hours), n = MISSIONS[MISSIONS.indexOf(level) + 1];
-    done[level.id] = Math.max(done[level.id] || 0, st); store.set('done', done);
-    $('win').innerHTML = `<h2>${level.term}: solved in ${hours.toFixed(1)} hours <span aria-label="${st} of 3 stars">${'★'.repeat(st)}${'☆'.repeat(3 - st)}</span></h2><p>${say(level.why)}</p><div class="row"><button class="main" data-go="${n ? n.id : ''}">${n ? 'Next: ' + n.title : 'Free play'}</button><button data-go="stay">Keep watching</button></div>`;
-    $('win').hidden = false; showControls();
+    held = ui.level.measure(sim) >= ui.level.target ? held + Sim.DT : 0;
+    if (!held || held <= ui.level.hold * 3600) return;
+    won = true; ui.win(hours);
   }
 
   // ---------- drawing ----------
@@ -305,9 +245,9 @@
     cloudL.x.putImageData(cloudL.d, 0, 0); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(cloudL.c, 0, 0, W, GY);
   }
   function paintField(v) {
-    const d = fieldL.d.data; if (view === 'lift') for (let k = 0; k < NZ; k++) { let m = 0, n = 0; for (let i = 0, c = k * NX; i < NX; i++, c++) if (sim.fluid[c]) { m += sim.th[c]; n++; } m /= n; for (let i = 0, c = k * NX; i < NX; i++, c++) lift[c] = 981 * ((sim.th[c] - m) / m + 0.61 * (sim.qv[c] - sim.bgQ[k]) - sim.qc[c] - sim.qr[c]); }
+    const d = fieldL.d.data; if (ui.view === 'lift') for (let k = 0; k < NZ; k++) { let m = 0, n = 0; for (let i = 0, c = k * NX; i < NX; i++, c++) if (sim.fluid[c]) { m += sim.th[c]; n++; } m /= n; for (let i = 0, c = k * NX; i < NX; i++, c++) lift[c] = 981 * ((sim.th[c] - m) / m + 0.61 * (sim.qv[c] - sim.bgQ[k]) - sim.qc[c] - sim.qr[c]); }
     const val = c => v.get(sim, c);
-    if (view === 'press') { // fit the color range to the weather, easing so it does not flicker
+    if (ui.view === 'press') { // fit the color range to the weather, easing so it does not flicker
       let m = 0; for (let c = 0; c < NX * NZ; c++) m = Math.max(m, Math.abs(val(c)));
       v.hi = mix(v.hi, clamp(m * 0.8, 0.2, 4), 0.08); v.lo = -v.hi; v.line = v.hi / 5;
     }
@@ -327,12 +267,12 @@
         const path = segs[n === 0 && !h0 ? 'z' : 'o'] ||= new Path2D(); for (let q = 0; q + 1 < p.length; q += 2) { path.moveTo(X(i + 0.5 + p[q][0]), GY * (1 - (k + 0.5 + p[q][1]) / NZ)); path.lineTo(X(i + 0.5 + p[q + 1][0]), GY * (1 - (k + 0.5 + p[q + 1][1]) / NZ)); }
       }
     }
-    g.strokeStyle = 'rgba(23,35,43,.45)'; g.lineWidth = 1; if (segs.o) g.stroke(segs.o); if (segs.z) { g.strokeStyle = '#17232b'; g.lineWidth = view === 'temp' ? 2.5 : 1; g.stroke(segs.z); }
+    g.strokeStyle = 'rgba(23,35,43,.45)'; g.lineWidth = 1; if (segs.o) g.stroke(segs.o); if (segs.z) { g.strokeStyle = '#17232b'; g.lineWidth = ui.view === 'temp' ? 2.5 : 1; g.stroke(segs.z); }
   }
   function fieldMarks() { // drawn over the landscape so hills cannot hide them
-    const val = c => VIEWS[view].get(sim, c);
-    if (view === 'temp') { let k = sim.kb[16]; while (k < NZ - 1 && sim.T[k * NX + 16] > 273.15) k++; if (k > 1) tag('Freezing level', X(16), GY * (1 - k / NZ) - 8, 'left'); }
-    if (view === 'press') { let hi = [-9, 0], lo = [9, 0]; for (let k = 0; k < NZ - 4; k++) for (let i = 8; i < NX - 8; i++) { const c = k * NX + i; if (!sim.fluid[c]) continue; const p = val(c); if (p > hi[0]) hi = [p, c]; if (p < lo[0]) lo = [p, c]; } for (const [p, t] of [[hi, 'H'], [lo, 'L']]) { const x = X(p[1] % NX + 0.5), y = GY * (1 - ((p[1] / NX | 0) + 0.5) / NZ); g.font = '700 34px "Barlow Semi Condensed",sans-serif'; g.textAlign = 'center'; g.lineWidth = 5; g.strokeStyle = '#fffdf3'; g.strokeText(t, x, y + 11); g.fillStyle = t === 'H' ? '#164f9c' : '#a52719'; g.fillText(t, x, y + 11); } }
+    const val = c => VIEWS[ui.view].get(sim, c);
+    if (ui.view === 'temp') { let k = sim.kb[16]; while (k < NZ - 1 && sim.T[k * NX + 16] > 273.15) k++; if (k > 1) tag('Freezing level', X(16), GY * (1 - k / NZ) - 8, 'left'); }
+    if (ui.view === 'press') { let hi = [-9, 0], lo = [9, 0]; for (let k = 0; k < NZ - 4; k++) for (let i = 8; i < NX - 8; i++) { const c = k * NX + i; if (!sim.fluid[c]) continue; const p = val(c); if (p > hi[0]) hi = [p, c]; if (p < lo[0]) lo = [p, c]; } for (const [p, t] of [[hi, 'H'], [lo, 'L']]) { const x = X(p[1] % NX + 0.5), y = GY * (1 - ((p[1] / NX | 0) + 0.5) / NZ); g.font = '700 34px "Barlow Semi Condensed",sans-serif'; g.textAlign = 'center'; g.lineWidth = 5; g.strokeStyle = '#fffdf3'; g.strokeText(t, x, y + 11); g.fillStyle = t === 'H' ? '#164f9c' : '#a52719'; g.fillText(t, x, y + 11); } }
   }
   function tag(t, x, y, al) { g.font = '600 14px Barlow,sans-serif'; g.textAlign = al || 'center'; g.lineJoin = 'round'; g.lineWidth = 4; g.strokeStyle = 'rgba(23,35,43,.75)'; g.strokeText(t, x, y); g.fillStyle = '#fff'; g.fillText(t, x, y); }
 
@@ -346,7 +286,7 @@
       const x = d[0] * W, y = GY * (1 - d[1]);
       if (cold) { snow.moveTo(x + 1.6, y); snow.arc(x, y, 1 + d[2], 0, 7); } else { const l = 9 + 6 * d[2]; rain.moveTo(x, y); rain.lineTo(x - sim.u[c] * 0.35, y - l); }
     });
-    g.strokeStyle = view === 'sky' ? 'rgba(205,228,245,.8)' : 'rgba(23,35,43,.6)'; g.lineWidth = 1.3; g.stroke(rain); g.fillStyle = 'rgba(255,255,255,.95)'; g.fill(snow);
+    g.strokeStyle = ui.view === 'sky' ? 'rgba(205,228,245,.8)' : 'rgba(23,35,43,.6)'; g.lineWidth = 1.3; g.stroke(rain); g.fillStyle = 'rgba(255,255,255,.95)'; g.fill(snow);
   }
   function streaks(dt, strong) {
     g.strokeStyle = strong ? 'rgba(255,255,255,.9)' : 'rgba(255,255,255,.3)'; g.lineWidth = strong ? 1.8 : 1.2; g.beginPath();
@@ -376,11 +316,11 @@
     const a = ((sim.hour - 6 + 24) % 12) / 12 * Math.PI, sx = W * (0.5 - 0.44 * Math.cos(a)), sy = GY * (1.02 - 0.86 * Math.sin(a)), R = clamp(H * 0.05, 15, 26);
     if (el >= 0) { const s = mix(0.45, 1, sim.live.sun / 100), gl = g.createRadialGradient(sx, sy, R * 0.5, sx, sy, R * 5); gl.addColorStop(0, `rgba(255,244,190,${0.75 * s})`); gl.addColorStop(1, 'rgba(255,244,190,0)'); g.fillStyle = gl; g.fillRect(sx - R * 5, sy - R * 5, R * 10, R * 10); g.fillStyle = blend('#ff9a4d', '#fff3b8', clamp(el * 2, 0, 1)); g.beginPath(); g.arc(sx, sy, R, 0, 7); g.fill(); }
     else { g.fillStyle = '#e9edf2'; g.beginPath(); g.arc(sx, sy, R * 0.8, 0, 7); g.fill(); g.fillStyle = 'rgba(120,135,160,.35)'; for (const [x, y, r] of [[-5, -4, 4], [5, 3, 3], [-2, 7, 2.5]]) { g.beginPath(); g.arc(sx + x, sy + y, r, 0, 7); g.fill(); } }
-    if (view !== 'sky') paintField(VIEWS[view]);
+    if (ui.view !== 'sky') paintField(VIEWS[ui.view]);
     land(day);
-    if (view === 'sky') paintClouds(day); else if (view !== 'wind') { g.globalAlpha = 0.45; paintClouds(1); g.globalAlpha = 1; }
-    if (view !== 'sky') fieldMarks(); precipitation(dt); if (!calm) streaks(dt, view === 'wind'); strike(now);
-    for (const km of [3, 6, 9]) { const y = Y(km * 1000); g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(0, y, 8, 1.5); if (km < 9 || H > 380) tag(us ? Math.round(km * 3.281) + ',000 ft' : km + ' km', 12, y + 5, 'left'); }
+    if (ui.view === 'sky') paintClouds(day); else if (ui.view !== 'wind') { g.globalAlpha = 0.45; paintClouds(1); g.globalAlpha = 1; }
+    if (ui.view !== 'sky') fieldMarks(); precipitation(dt); if (!calm) streaks(dt, ui.view === 'wind'); strike(now);
+    for (const km of [3, 6, 9]) { const y = Y(km * 1000); g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(0, y, 8, 1.5); if (km < 9 || H > 380) tag(UI.us ? Math.round(km * 3.281) + ',000 ft' : km + ' km', 12, y + 5, 'left'); }
     for (const [n, i] of [['Sea', 14], ['Town', TOWN], ['Mountain', 103], [W < 600 ? 'Valley' : 'Far valley', 131]]) tag(n, X(i), H - 9);
     const p = sim.probe(probe.x, probe.z), px = X(p.i + 0.5), py = GY * (1 - (p.k + 0.5) / NZ);
     if (brush && brush.on) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.ellipse(px, py, W / 24, GY / 12 / 1.1, 0, 0, 7); g.stroke(); }
@@ -393,21 +333,13 @@
   function frame(ms) {
     const dt = Math.min(0.1, (ms - last) / 1000 || 0); last = ms;
     if (!active) { requestAnimationFrame(frame); return; }
-    if (brush && brush.on) { sim.paint(brush.x, brush.z, tool, dt, 2.6, brush.dx * 6, brush.dz * 6); if (!rate) sim.diagnose(); brush.dx *= 0.9; brush.dz *= 0.9; }
-    owed = Math.min(owed + dt * rate, 12); const t0 = performance.now();
+    if (brush && brush.on) { sim.paint(brush.x, brush.z, ui.tool, dt, 2.6, brush.dx * 6, brush.dz * 6); if (!ui.rate) sim.diagnose(); brush.dx *= 0.9; brush.dz *= 0.9; }
+    owed = Math.min(owed + dt * ui.rate, 12); const t0 = performance.now();
     while (owed >= 1 && performance.now() - t0 < 13) { sim.step(); score(); owed--; }
-    draw(rate ? dt * (rate < 60 ? 0.5 : 1) : 0, ms / 1000);
+    draw(ui.rate ? dt * (ui.rate < 60 ? 0.5 : 1) : 0, ms / 1000);
     if (ms - shown > 250) { shown = ms; readouts(); }
     requestAnimationFrame(frame);
   }
-  function start(s) {
-    s = s && typeof s === 'object' ? s : {}; window.globeSaved = s.globe; if (window.globeGame) globeGame.restore(s.globe);
-    if (VIEWS[s.view]) view = s.view; if (SPEEDS.some(r => r[0] === s.rate)) rate = s.rate; if (PRESETS[s.preset]) preset = s.preset;
-    if (s.probe && Number.isFinite(s.probe.x) && Number.isFinite(s.probe.z)) probe = s.probe;
-    load(s.level || '', s.dials, s.hour); size.observe(cv); requestAnimationFrame(frame);
-  }
-  const hot = window.claude && window.claude.hot;
-  if (hot && hot.snapshot) hot.snapshot(() => ({ globe: window.globeGame ? globeGame.state() : null, view, rate, preset, probe, level: level ? level.id : '', dials: { ...sim.dials }, hour: level ? undefined : sim.hour }));
-  if (hot && hot.ready) hot.ready(start); else start((hot && hot.data) || {});
-  window.weatherGame = { get sim() { return sim; }, load, get won() { return won; }, F, say, clockText, store, get us() { return us; }, show(on) { active = on; } }; // handy in the console and in tests
+  load(''); size.observe(cv); requestAnimationFrame(frame);
+  window.weatherGame = { get sim() { return sim; }, load, get won() { return won; } }; // for globe.js, the console and tests
 }

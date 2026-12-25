@@ -1,6 +1,6 @@
-/* Checks for the globe.  node globe-test.js            everything short, about 4 minutes on 4 cores
+/* Checks for the globe.  node globe-test.js            everything short, about 2 minutes on 4 cores
                           node globe-test.js <name>     one check
-                          node globe-test.js long       60 simulated days at the dial extremes, about 12 minutes on 4 cores */
+                          node globe-test.js long       60 simulated days at the dial extremes, about 5 minutes on 4 cores */
 const { spawn } = require('child_process'), os = require('os'), assert = require('assert');
 const GlobeSim = require('./globe-sim.js'), E = require('./earth.js'), REF = require('./tools/era5-reference.json'), { GLOBE_MISSIONS: MS, globeMeasures: M } = require('./globe-missions.js');
 const D = 180 / Math.PI, NX = 96, NY = 48, lat = j => (j + 0.5) * 180 / NY - 90, w = j => Math.cos(lat(j) / D);
@@ -26,7 +26,14 @@ const wins = (id, act, days) => () => {
   const solved = run(true), idle = run(false); say('solved on day', solved.day, 'best untouched', f(idle.best), 'target', m.target); assert(solved.day, 'the answer should win'); assert(m.stars(solved.day) >= 2); assert(!idle.day, 'it should not win by itself');
 };
 const once = d => { let did; return s => { if (!did) for (const k in d) s.set(k, d[k]); did = true; }; };
+// The compiled loops and the plain JavaScript they replace must stay the same model
+const kernel = () => {
+  const go = plain => { GlobeSim.plain = plain; const s = new GlobeSim(E, 2, {}); assert(!!s.fast === !plain, 'compiled loops did not load: ' + GlobeSim.why); s.step(); s.reset(0, { spin: -1, mount: 2, sea: 3 }); for (let i = 0; i < 480; i++) s.step(); return s; };
+  const a = go(true), b = go(false); let worst = 0; for (const k of ['u', 'v', 'T', 'q', 'p', 'ts', 'rain', 'snow']) { let top = 0, gap = 0; for (let c = 0; c < a[k].length; c++) { top = Math.max(top, Math.abs(a[k][c])); gap = Math.max(gap, Math.abs(a[k][c] - b[k][c])); } worst = Math.max(worst, gap / (top || 1)); }
+  say('largest difference after two days', worst.toExponential(1)); assert(worst < 1e-8);
+};
 const TESTS = {
+  kernel,
   january: earth(0, REF.jan), july: earth(2, REF.jul),
   'spin backward': () => { const a = climate(0, {}, 18, 9), c = climate(0, { spin: -1 }, 18, 9), t = x => avg(x.u, 5, 25); say('northern trades, normal and backward', f(t(a)), f(t(c)), 'clockwise lows', f(a.cw) + '%', f(c.cw) + '%'); assert(t(a) < -1); assert(t(c) > 0.5); assert(c.cw > 70 && a.cw < 25); },
   'spin stopped': () => { const j = x => Math.max(...x.uj.slice(4, 44)), a = climate(0, {}, 20, 15), c = climate(0, { spin: 0 }, 20, 15); say('strongest average jet, normal and stopped', f(j(a)), f(j(c))); assert(j(c) < 0.65 * j(a)); assert(c.ok); },
