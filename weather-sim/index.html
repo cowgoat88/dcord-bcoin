@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Weather workshop</title>
+<meta name="claude:search" content="A weather simulator game. The player turns dials for sun, humidity, wind and air temperature, paints heat or moisture into the sky, and watches clouds, rain, fog, snow and lightning form over a sea, town and mountain. Six challenges, a point probe and a sounding chart explain the meteorology. Yellow raincoat-colored housing around an illustrated landscape. Also called an atmosphere sandbox or meteorology sim.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffd21f,#23292d);--ink:light-dark(#17232b,#f6f1df);--card:light-dark(#fffdf3,#313a40);--line:light-dark(#17232b33,#f6f1df33);--soft:light-dark(#56636a,#b9c0bd);--key:light-dark(#17232b,#ffd21f);--onkey:light-dark(#ffd21f,#17232b);--hot:light-dark(#cf2f1b,#ff8a72);--wet:light-dark(#0f62ba,#7fbcff);--track:light-dark(#17232b1f,#f6f1df24)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.45 Barlow,"Segoe UI",sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:auto;padding:14px max(16px,2vw) 40px}
+h1,h2,h3{font-family:"Barlow Semi Condensed",Barlow,sans-serif;font-weight:700;line-height:1.1;margin:0}
+h1{font-size:34px}h2{font-size:23px}h3{font-size:18px}p{margin:0}
+button,select{font:600 16px/1.2 Barlow,sans-serif;color:var(--ink);background:var(--card);border:0;border-radius:8px;min-height:44px;padding:8px 14px;cursor:pointer}
+button[aria-pressed=true],button.main{background:var(--key);color:var(--onkey)}
+:focus-visible{outline:3px solid var(--wet);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+header{justify-content:space-between;margin-bottom:12px}
+#levels{display:flex;gap:6px;overflow-x:auto;padding:4px;margin:0 -4px 6px}
+#levels button{flex:none}
+#task{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;justify-content:space-between;padding:6px 0 12px}
+#task>div:first-child{flex:1 1 320px}
+#task p{max-width:70ch}
+#goal{flex:0 1 330px}
+.bar{height:12px;background:var(--track);border-radius:6px;overflow:hidden;margin-top:4px}
+.bar i{display:block;height:100%;width:0;background:var(--wet)}
+.stage{position:relative;border-radius:12px;overflow:hidden;background:#7db8dc}
+canvas{display:block;width:100%;height:clamp(300px,46vw,540px);max-height:72vh;cursor:crosshair}
+#clock{position:absolute;left:12px;top:10px;font:700 24px/1.1 "Barlow Semi Condensed",sans-serif;color:#fff;background:#17232bb8;border-radius:8px;padding:6px 11px;pointer-events:none}
+#scale{position:absolute;right:12px;top:10px;color:#fff;background:#17232bb8;border-radius:8px;padding:6px 11px;font-size:14px;width:min(260px,52%);pointer-events:none}
+#scale i{display:block;height:10px;border-radius:3px;margin:3px 0 1px}
+#scale span{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
+#win{position:absolute;inset:60px auto auto 12px;background:var(--card);border-radius:10px;padding:16px 18px;max-width:600px;display:grid;gap:10px}
+.under{justify-content:space-between;margin:10px 0 22px;gap:10px 20px}
+.cols{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:start}
+section{background:var(--card);border-radius:12px;padding:18px;display:grid;gap:14px}
+label{display:grid;grid-template-columns:1fr auto;gap:0 10px}
+label b{font-variant-numeric:tabular-nums}
+label small,.note{font-size:14px;color:var(--soft);line-height:1.35}
+label small,label input{grid-column:1/-1}
+input[type=range]{width:100%;height:32px;margin:0;accent-color:var(--key)}
+input:disabled{opacity:.35}
+#say{font-size:17px}
+details{border-top:1px solid var(--line)}
+summary{display:flex;justify-content:space-between;gap:10px;min-height:44px;align-items:center;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary span::before{content:"+";display:inline-block;width:1em;color:var(--soft)}
+details[open] summary span::before{content:"–"}
+summary b{font-variant-numeric:tabular-nums;text-align:right}
+details p{padding:0 0 12px 1em;font-size:15px;line-height:1.4}
+.push{display:grid;grid-template-columns:8.6em 1fr 3.6em;gap:8px;align-items:center;font-size:15px}
+.push b{text-align:right;font-variant-numeric:tabular-nums}
+.push div{height:14px;background:linear-gradient(var(--ink),var(--ink)) center/2px 100% no-repeat,var(--track);position:relative}
+.push i{position:absolute;top:0;bottom:0}
+svg{width:100%;height:330px;display:block;font:500 13px Barlow,sans-serif}
+svg text{fill:var(--ink)}
+@media(max-width:1000px){.cols{grid-template-columns:repeat(2,minmax(0,1fr))}#forces{grid-column:1/-1}#dials{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px}}
+@media(max-width:620px){.cols{grid-template-columns:minmax(0,1fr)}#dials{grid-template-columns:minmax(0,1fr)}h1{font-size:28px}#clock{font-size:19px}#win{position:static;border-radius:0}header{flex-wrap:nowrap}#units{font-size:14px;padding:8px 10px}.stage{position:sticky;top:6px;z-index:2}canvas{height:270px}}
+#dials{display:grid;gap:12px}
+</style>
+</head>
+<body>
+<main>
+<header class="row"><h1>Weather workshop</h1><button id="units">Use °C and km/h</button></header>
+<nav id="levels" aria-label="Challenges"></nav>
+<div id="task">
+  <div><h2 id="ttl"></h2><p id="brief"></p><p id="hint" class="note" style="color:inherit" hidden></p></div>
+  <div id="goal"><div class="row" style="justify-content:space-between"><span id="gtext"></span><b id="gheld"></b></div><div class="bar"><i id="gbar"></i></div><p id="gnote"></p></div>
+  <div class="row" id="taskbtns"><button id="hintbtn">Hint</button><button id="restart">Restart</button></div>
+  <label id="presetwrap" style="display:block">Start from <select id="preset"></select></label>
+</div>
+<div class="stage">
+  <canvas id="cv" tabindex="0" role="img" aria-label="Side view of the atmosphere over sea, town and mountain. Arrow keys move the probe, space pauses."></canvas>
+  <div id="clock"></div>
+  <div id="scale" hidden><b id="sname"></b><i id="sbar"></i><span id="sends"></span></div>
+  <div id="win" role="status" hidden></div>
+</div>
+<div class="row under">
+  <div class="row" id="views" role="group" aria-label="What to show"></div>
+  <div class="row" id="speeds" role="group" aria-label="Speed"></div>
+  <div class="row" id="tools" role="group" aria-label="Brush"></div>
+</div>
+<div class="cols">
+  <section id="forces"><h2>Set the forces</h2><div id="dials"></div></section>
+  <section><h2 id="where">At the probe</h2><p id="say"></p><div id="reads"></div>
+    <h3>What lifts or sinks this air</h3><div id="pushes" style="display:grid;gap:8px"></div></section>
+  <section><h2>Air above the probe</h2><svg id="snd" role="img" aria-label="Temperature and dew point against height above the probe"></svg><p id="sndsay"></p>
+    <p class="note">Red is temperature and blue is dew point. Where they touch, there is cloud. The dashed line is a bubble of surface air if it were lifted: wherever it runs to the right of red, it is warmer than its surroundings and keeps rising by itself. Temperature lines lean right so the gap is easy to see.</p></section>
+</div>
+<p class="note" style="margin-top:18px;color:inherit;max-width:90ch">The model solves airflow, heat and moisture on a slice 72 km (45 mi) wide and 12 km (39,000 ft) tall. The picture is stretched vertically. A slice cannot show the Earth's rotation, so there are no hurricanes, rotating storms or full-size fronts, and the numbers teach cause and effect; they do not forecast real weather.</p>
+</main>
+<script src="sim.js"></script>
+<script src="missions.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
