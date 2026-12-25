@@ -237,7 +237,7 @@
         for (const [k, mx, amt] of [[L - 1, s.mix1, TUNE.mix], [L - 2, s.mix2, 0.25]]) { const a = k * N + c, th = T[a] / exn[k], t2 = T[a - N] / exn[k - 1]; mx[c] = amt * (t2 < th + 0.5 ? 1 : 1 / (1 + (t2 - th) * 1.2)); const m = ds[k] * ds[k - 1] / (ds[k] + ds[k - 1]) * mx[c], dth = (t2 - th) * m, dq = (q[a - N] - q[a]) * m; T[a] += dth / ds[k] * exn[k]; T[a - N] -= dth / ds[k - 1] * exn[k - 1]; q[a] = max(1e-7, q[a] + dq / ds[k]); q[a - N] = max(1e-7, q[a - N] - dq / ds[k - 1]); }
         for (let k = L - 2; k > 0; k--) { const a = k * N + c, x = T[a] / exn[k], y = T[a - N] / exn[k - 1]; if (y < x) { const m = (x * ds[k] + y * ds[k - 1]) / (ds[k] + ds[k - 1]); T[a] = m * exn[k]; T[a - N] = m * exn[k - 1]; } }
       }
-      s.friction(); s.smooth(); s.hurricanes();
+      s.friction(); s.smooth(); s.mixPoles(); s.hurricanes();
       for (const n of ['u', 'v', 'T']) { const a = s[n], o = s[n + 'b'], m = s[n + 'm']; for (let c = 0; c < a.length; c++) m[c] += a[c] - o[c]; }
     }
 
@@ -263,6 +263,11 @@
           f[o + c] -= w * d;
         }
       }
+    }
+
+    mixPoles() { // cells touching the poles are only a few km wide, so real air would blend across them within minutes
+      const s = this, { NX, NY, N, L } = s;
+      for (const f of [s.T, s.q]) for (let k = 0; k < L; k++) for (const j of [0, NY - 1]) { const a = k * N + j * NX; let m = 0; for (let i = 0; i < NX; i++) m += f[a + i] / NX; for (let i = 0; i < NX; i++) f[a + i] += 0.5 * (m - f[a + i]); }
     }
 
     mountains() { // raise or flatten the land over a couple of days, keeping total air the same
