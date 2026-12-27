@@ -37,7 +37,7 @@ export async function play(d: Partial<DamDesign>, o: { conduit?: number; channel
       phase = g.phase;
     }
   }
-  say(phase, g.report, { ...g.stats, clock: g.clock, spent: Math.round(g.spent) });
+  say(phase, g.report, 'scour', g.phase === 'won' ? g.downstreamScour() : '', { ...g.stats, clock: g.clock, spent: Math.round(g.spent) });
   return g;
 }
 export const SOUND = { crest: 99.4, spillwayCrest: 96.8, spillwayWidth: 20, core: MAT.CLAY, drain: 'blanket' as const, upSlope: 3.8 };
@@ -49,6 +49,7 @@ const cases: Record<string, () => unknown> = {
   sand: () => play({ ...SOUND, shell: MAT.SAND, core: null, drain: 'none' }, { conduit: 1.8 }),
   channel: () => play(SOUND, { channel: true, berm: 2 }),
   small: () => play(SOUND, { conduit: 0.8 }),
+  pipe: () => play({ ...SOUND, shell: MAT.SAND, core: null, drain: 'none', downSlope: 2.75 }, { conduit: 1.8 }),
   silt: () => play({ ...SOUND, core: null, drain: 'none' }, { conduit: 1.8 }),
 };
 const pick = process.env.VITEST ? '' : process.argv[2];

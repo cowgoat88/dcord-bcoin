@@ -5,13 +5,18 @@ import { TARGET } from '../src/sim/section/checks';
 import { SOUND, play } from '../tools/play';
 
 describe('level rules', () => {
-  it('sand with no core or drain fails its checks and slides during filling', async () => {
-    const g = await play({ ...SOUND, shell: MAT.SAND, core: null, drain: 'none' }, { conduit: 1.8, log: false });
+  it('sand with no core or drain on a steep slope fails its checks and slides during filling', async () => {
+    const g = await play({ ...SOUND, shell: MAT.SAND, core: null, drain: 'none', downSlope: 2.1 }, { conduit: 1.8, log: false });
     const c = g.analyse()!;
     expect(c.steady.fs).toBeLessThan(TARGET.steady);
     expect(c.piping).toBeLessThan(TARGET.piping);
     expect(g.phase).toBe('failed');
     expect(g.report!.title).toBe('Downstream slope failure');
+  });
+
+  it('undrained sand with flatter slopes stands, but pipes through', async () => {
+    const g = await play({ ...SOUND, shell: MAT.SAND, core: null, drain: 'none', downSlope: 2.75 }, { conduit: 1.8, log: false });
+    expect(g.report!.title).toBe('Piping');
   });
 
   it('building with the stream undiverted never finishes', async () => {

@@ -4,9 +4,9 @@ import { PIPING_START, TARGET, runChecks, type Checks } from '../sim/section/che
 import { type DamDesign, toes } from '../sim/section/geometry';
 import { Sediment } from '../sim/sediment';
 import { Terrain } from '../sim/terrain';
-import { G, Water } from '../sim/water';
-import { extendAxis, layoutDam, zoneLookup, type DamLayout, type Pt } from './dam';
-import { FLOW, GRID, buildMillCreek, hydrograph, inflowCells, streamY } from './millCreek';
+import { Water } from '../sim/water';
+import { layoutDam, zoneLookup, type DamLayout, type Pt } from './dam';
+import { FLOW, GRID, buildMillCreek, hydrograph, inflowCells } from './millCreek';
 
 export type Phase = 'plan' | 'build' | 'built' | 'fill' | 'full' | 'flood' | 'won' | 'failed';
 
@@ -15,6 +15,8 @@ export const RULES = {
   par: 420_000,
   storage: 45_000,
   downstreamLimit: 70,
+  /** erosion allowed below the dam for the third star, m3 */
+  scour: 3500,
   buildTime: 2400,
   constructionFloodAt: 900,
   floodTime: 4800,
@@ -24,6 +26,7 @@ export const RULES = {
 const DIG_COST = 5;
 const CHANNEL_CLOSE_FACTOR = 2;
 
+/** Quantities in the text are tokens the interface formats: {L:m} {D:m, fine} {Q:m3/s} {V:m3 water} {E:m3 soil}. */
 export interface Report {
   won: boolean;
   title: string;
@@ -39,6 +42,18 @@ interface Snapshot {
   h: Float64Array; qx: Float64Array; qy: Float64Array; s: Float64Array; diversion: Uint8Array;
   conduit: Conduit | null; spent: number;
 }
+
+export interface SaveData {
+  version: number;
+  z: string; nat: string; rock: string; dep: string; fillMat: string; natMat: string; diversion: string;
+  conduit: Conduit | null; spent: number; axis: [Pt, Pt] | null; design: DamDesign; spillPos: number;
+}
+function pack(a: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < a.length; i += 8192) s += String.fromCharCode(...a.subarray(i, i + 8192));
+  return btoa(s);
+}
+const unpack = (s: string) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
 export const defaultDesign = (ground: number): DamDesign => ({
   crest: round(ground + 9), crestWidth: 5, upSlope: 3, downSlope: 2.5, shell: MAT.SILT, core: null, coreWidth: 3,
@@ -75,6 +90,7 @@ export class Game {
   /** cells cut by the channel tool; left open while the dam is raised */
   private readonly diversion: Uint8Array;
   private undoStack: Snapshot[] = [];
+  private beforeFlood: Float64Array | null = null;
   private beforeBuild: Snapshot | null = null;
   private initial: Snapshot;
   private since = 0;
@@ -85,6 +101,8 @@ export class Game {
   private outAvg = 0;
   /** 1 while the diversion gap is being plugged */
   private closing = 0;
+  /** seconds into the design flood, which runs on after the outcome is known; -1 before it */
+  private floodClock = -1;
   private stall = 0;
   /** ponded water has reached the top of the unfinished fill */
   private spilling = false;
@@ -103,6 +121,9 @@ export class Game {
   // ---------- player commands ----------
 
   get remaining() { return RULES.funds - this.spent; }
+  get canUndo() { return this.canEdit && this.undoStack.length > 0; }
+  /** smoothed discharge leaving the valley, m3/s */
+  get outflow() { return this.outAvg; }
   get canEdit() { return this.phase === 'plan'; }
 
   private edit(run: () => string | null): string | null {
@@ -129,7 +150,7 @@ export class Game {
 
   private toPlan() {
     this.phase = 'plan'; this.report = null; this.pipe = null; this.progress = 0; this.clock = 0; this.history = [];
-    this.message = ''; this.inflow = FLOW.base; this.pool = NaN; this.poolVolume = 0; this.closing = 0; this.stall = 0; this.spilling = false; this.failCause = null;
+    this.message = ''; this.inflow = FLOW.base; this.pool = NaN; this.poolVolume = 0; this.closing = 0; this.stall = 0; this.spilling = false; this.failCause = null; this.floodClock = -1;
     this.lastHistory = -Infinity; this.lastCheck = -Infinity;
     this.stats = { overtop: 0, peakOut: 0, peakPool: -Infinity, minCrest: Infinity, rework: 0 };
   }
@@ -272,9 +293,31 @@ export class Game {
 
   startFlood(): string | null {
     if (this.phase !== 'full') return 'Fill the reservoir first.';
-    this.phase = 'flood'; this.clock = 0; this.history = []; this.lastHistory = -Infinity;
+    this.phase = 'flood'; this.clock = 0; this.floodClock = 0;
+    this.beforeFlood = this.terrain.z.slice(); this.history = []; this.lastHistory = -Infinity;
     this.stats.peakOut = 0;
     return null;
+  }
+
+  /** Plan state for saving. During a run this is the plan as it stood before construction. */
+  save(): SaveData {
+    const s = this.phase === 'plan' ? this.snapshot() : this.beforeBuild ?? this.snapshot();
+    const f = (a: Float64Array) => pack(new Uint8Array(new Float32Array(a).buffer));
+    return {
+      version: 1, z: f(s.z), nat: f(s.nat), rock: f(s.rock), dep: f(s.dep), fillMat: pack(s.fillMat), natMat: pack(s.natMat),
+      diversion: pack(s.diversion), conduit: s.conduit, spent: s.spent, axis: this.axis, design: this.design, spillPos: this.spillPos,
+    };
+  }
+
+  load(d: SaveData) {
+    if (d.version !== 1) return;
+    const f = (a: string) => Float64Array.from(new Float32Array(unpack(a).buffer));
+    this.restore({
+      ...this.initial, z: f(d.z), nat: f(d.nat), rock: f(d.rock), dep: f(d.dep), fillMat: unpack(d.fillMat), natMat: unpack(d.natMat),
+      diversion: unpack(d.diversion), conduit: d.conduit ? { ...d.conduit, open: true, q: 0 } : null, spent: d.spent,
+    });
+    this.axis = d.axis; this.design = d.design; this.spillPos = d.spillPos; this.undoStack = [];
+    this.toPlan(); this.relayout();
   }
 
   // ---------- simulation ----------
@@ -293,7 +336,7 @@ export class Game {
 
   private tick(limit: number): number {
     const { water: w } = this;
-    this.inflow = this.phase === 'flood' ? hydrograph(this.clock, FLOW.flood)
+    this.inflow = this.floodClock >= 0 ? hydrograph(this.floodClock, FLOW.flood)
       : this.phase === 'build' ? hydrograph(this.clock - RULES.constructionFloodAt, FLOW.construction) : FLOW.base;
     const dt = Math.min(limit, w.stableDt());
     for (const k of this.sources) w.inVolume += w.addVolume(k, (this.inflow * dt) / this.sources.length);
@@ -301,6 +344,7 @@ export class Game {
     if (this.pipe) this.stepPipe(dt);
     w.step(dt);
     this.clock += dt; this.acc += dt;
+    if (this.floodClock >= 0) this.floodClock += dt;
     this.outAvg += (w.outflow - this.outAvg) * Math.min(1, dt / 20);
     if (++this.since >= 8) {
       this.sediment.step(this.acc);
@@ -345,7 +389,7 @@ export class Game {
       this.phase = 'full'; this.clock = 0;
       const v = this.storageAt(l.design.spillwayCrest).volume;
       if (v < RULES.storage) this.fail('Not enough storage', 'The reservoir is full but holds less than the town needs.',
-        `${Math.round(v).toLocaleString()} m³ stored, ${RULES.storage.toLocaleString()} m³ required`,
+        `{V:${v}} stored, {V:${RULES.storage}} required`,
         'Raise the spillway crest and the dam with it, or move the axis to where the valley behind it is wider.');
     }
     if (this.phase === 'flood' && this.clock > RULES.floodTime) this.finish();
@@ -404,7 +448,7 @@ export class Game {
     this.stall += dt;
     if (this.stall > RULES.maxStall) this.fail('Construction could not be finished',
       'Water kept running over the unfinished dam, and fill cannot be compacted in flowing water.',
-      `${missing.toFixed(1)} m of height still missing`,
+      `{L:${missing}} of height still missing`,
       this.conduit ? 'The diversion was too small. Use a larger conduit, or a cofferdam to raise the water at its inlet.'
         : 'Give the stream another route before building: a conduit under the dam or a diversion channel.');
   }
@@ -417,17 +461,17 @@ export class Game {
     if (c.steady.fs < 1) {
       this.slide(c.steady.x1, c.steady.x2);
       this.fail('Downstream slope failure', 'Seepage raised the water pressure inside the dam until the downstream slope slid.',
-        `Factor of safety ${c.steady.fs.toFixed(2)} at a pool of ${(this.pool - l.section.ground).toFixed(1)} m; failure below 1.00`,
+        `Factor of safety ${c.steady.fs.toFixed(2)} with the reservoir {L:${this.pool - l.section.ground}} deep; failure below 1.00`,
         'Add a drain to pull the seepage line down, flatten the downstream slope, or add a clay core.');
       return true;
     }
     if (c.piping < PIPING_START) {
       const mat = MATERIALS[l.design.shell];
-      const sta = this.deepest();
+      const sta = this.earthStation();
       const path = this.strip(sta, 1.3).filter((k) => l.kind[k] > 0);
       const [a, b] = toes(l.section);
       const at = (off: number) => path.reduce((m, k) => (Math.abs(l.off[k] - off) < Math.abs(l.off[m] - off) ? k : m), path[0]);
-      this.pipe = { d: 0.06, from: at(a), to: at(b), path, z: c.seepage.exitZ, q: 0, kd: Math.max(mat.kd, 2e-6) };
+      this.pipe = { d: 0.06, from: at(a), to: at(b), path, z: this.terrain.original[at(0)] + 0.3, q: 0, kd: Math.max(mat.kd, 2e-6) };
       this.message = 'Muddy seepage is emerging at the downstream toe.';
       this.failCause = {
         title: 'Piping', cause: 'Seepage leaving the dam carried soil with it and tunnelled back to the reservoir.',
@@ -476,7 +520,7 @@ export class Game {
     if (this.failCause) { const c = this.failCause; this.fail(c.title, c.cause, c.number, c.advice); return; }
     this.fail('Overtopped and breached',
       'Water ran over the crest and cut down through the embankment.',
-      `Flow over the crest reached ${this.stats.overtop.toFixed(2)} m deep; spillway ${l.design.spillwayWidth} m wide`,
+      `Flow over the crest reached {D:${this.stats.overtop}} deep; spillway {L:${l.design.spillwayWidth}} wide`,
       'Widen the spillway, lower its crest, or raise the dam. Capacity follows Q = C·L·H^1.5, so extra head counts for more than extra width.');
   }
 
@@ -491,23 +535,31 @@ export class Game {
     const c = this.analyse()!, l = this.layout!;
     if (this.stats.peakOut > RULES.downstreamLimit) {
       this.fail('Downstream flooding', 'The dam survived, but too much water reached the town.',
-        `Peak ${this.stats.peakOut.toFixed(0)} m³/s, limit ${RULES.downstreamLimit} m³/s`, 'Hold back more water above the spillway crest.');
+        `Peak {Q:${this.stats.peakOut}}, limit {Q:${RULES.downstreamLimit}}`, 'Hold back more water above the spillway crest.');
       return;
     }
-    const loss = l.design.crest - this.stats.minCrest;
+    const scour = this.downstreamScour();
     const safe = c.steady.fs >= TARGET.steady && c.construction.fs >= TARGET.construction && c.drawdown.fs >= TARGET.drawdown && c.piping >= TARGET.piping;
     const starNotes = [
       { ok: true, text: 'Dam held the design flood' },
       { ok: safe, text: 'Every safety factor meets its target' },
-      { ok: this.spent <= RULES.par && loss < 0.3, text: `Built for $${RULES.par / 1000}k or less, with the crest intact` },
+      { ok: this.spent <= RULES.par && scour <= RULES.scour, text: `Built for $${RULES.par / 1000}k or less, with under {E:${RULES.scour}} of erosion below the dam` },
     ];
     this.phase = 'won';
     this.report = {
-      won: true, title: 'The dam held', cause: `The flood peaked at ${FLOW.flood.peak} m³/s and the reservoir crested ${(l.design.crest - this.stats.peakPool).toFixed(2)} m below the top of the dam.`,
-      number: `Cost $${Math.round(this.spent / 1000)}k; peak downstream ${this.stats.peakOut.toFixed(0)} m³/s`,
+      won: true, title: 'The dam held', cause: `The flood peaked at {Q:${FLOW.flood.peak}} and the reservoir crested {D:${l.design.crest - this.stats.peakPool}} below the top of the dam.`,
+      number: `Cost $${Math.round(this.spent / 1000)}k; peak downstream {Q:${this.stats.peakOut}}; {E:${scour}} eroded below the dam`,
       advice: safe ? '' : 'Some safety factors are below target. The dam survived this flood without the margin a real design needs.',
       stars: starNotes.filter((s) => s.ok).length, starNotes,
     };
+  }
+
+  /** Ground lost downstream of the dam axis during the flood, m3. */
+  downstreamScour(): number {
+    const l = this.layout!;
+    let v = 0;
+    for (let k = 0; k < l.off.length; k++) if (l.off[k] > 0) v += Math.max(0, this.beforeFlood![k] - this.terrain.z[k]);
+    return v * this.water.cellArea;
   }
 
   // ---------- reservoir ----------
@@ -582,6 +634,16 @@ export class Game {
     return best;
   }
 
+  /** Deepest station that is earthfill: beside the spillway if the chute covers the lowest point. */
+  private earthStation(): number {
+    const [a, b] = this.layout!.spill, d = this.deepest();
+    if (d < a - 4 || d > b + 4) return d;
+    const left = a - 4, right = b + 4;
+    if (left < 6) return right;
+    if (right > this.layout!.length - 6) return left;
+    return d - left < right - d ? left : right;
+  }
+
   private strip(sta: number, half: number): number[] {
     const l = this.layout!, out: number[] = [];
     for (let k = 0; k < l.sta.length; k++) if (Math.abs(l.sta[k] - sta) <= half) out.push(k);
@@ -636,4 +698,3 @@ const dist = (p: Pt, q: Pt) => Math.hypot(p[0] - q[0], p[1] - q[1]);
 export const conduitCost = (length: number, d: number) => length * 330 * Math.pow(d, 1.4);
 /** Depth over the spillway needed to pass a flow, ignoring storage. */
 export const spillHead = (q: number, width: number) => Math.pow(q / (1.6 * Math.max(0.1, width)), 2 / 3);
-export { extendAxis, streamY, G };

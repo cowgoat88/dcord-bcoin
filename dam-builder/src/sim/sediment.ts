@@ -126,7 +126,8 @@ export class Sediment {
       const drop = z[hi] - z[lo];
       if (drop < 0.3 * dx) return;
       const m = this.t.surface(hi);
-      if (m === MAT.CONCRETE || m === MAT.ROCK) return;
+      // a concrete chute has walls that hold back the fill beside it
+      if (m === MAT.CONCRETE || m === MAT.ROCK || this.t.surface(lo) === MAT.CONCRETE) return;
       const limit = MATERIALS[m].repose * dx;
       if (drop <= limit) return;
       const e = this.t.erode(hi, Math.min(0.25 * (drop - limit), 0.5));
