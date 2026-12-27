@@ -7,10 +7,10 @@
   const CONSTELLATIONS = {
     UMa: { means: "the Great Bear", note: "The two stars at the end of the Dipper's bowl, Merak and Dubhe, point to Polaris." },
     UMi: { means: "the Little Bear", note: "Polaris ends its tail. Polaris marks north, and its height is close to your latitude." },
-    Cas: { means: "the Queen", note: "The W is the Queen's crown. It sits across the pole from the Big Dipper, so it shows the way north when the Dipper is low." },
+    Cas: { means: "the Queen", note: "The W sits across the pole from the Big Dipper, so it shows the way north when the Dipper is low." },
     Ori: { means: "the Hunter", note: "Lies on the celestial equator. Mintaka, in the belt, rises almost due east and sets almost due west." },
     Cyg: { means: "the Swan", note: "Its brightest star, Deneb, is one corner of the Summer Triangle." },
-    Cep: { means: "the King", note: "Sits beside Cassiopeia on the way to Polaris. Its stars make a child's drawing of a house: the roof is the King's hat." },
+    Cep: { means: "the King", note: "Sits beside Cassiopeia on the way to Polaris. Its stars make a child's drawing of a house, with the roof toward Polaris." },
     Dra: { means: "the Dragon", note: "Winds between the two Dippers. Eltanin, in its head, is a navigation star." },
     Per: { means: "the Hero", note: "Lies between Cassiopeia and Capella. Mirfak, its brightest star, is a navigation star." },
     Aur: { means: "the Charioteer", note: "Holds Capella, the nearest to the pole of the sky's very brightest stars." },
@@ -24,7 +24,7 @@
     Lyr: { means: "the Lyre", note: "Tiny figure, brilliant star: Vega is the brightest corner of the Summer Triangle." },
     Aql: { means: "the Eagle", note: "Altair is the southern corner of the Summer Triangle." },
     Sco: { means: "the Scorpion", note: "Red Antares marks its heart, low in the south on summer nights.", anchor: "Antares" },
-    Sgr: { means: "the Archer", note: "Look for a teapot. Nunki, in the handle, is a navigation star." },
+    Sgr: { means: "the Archer", note: "Its brightest stars outline a teapot. Nunki, in the handle, is a navigation star." },
     Peg: { means: "the Winged Horse", note: "The Great Square is a landmark of autumn. Its western side points south to Fomalhaut." },
     And: { means: "the Princess", note: "Alpheratz joins it to the Great Square and is a navigation star." },
   };

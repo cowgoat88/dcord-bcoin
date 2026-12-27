@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Star Nav</title>
-<meta name="claude:search" content="A star identification game set in a realistic night sky. The player drags to look around, taps constellations and navigation stars, names highlighted ones and hops from star to star across seven unlocking levels. Storybook pictures appear over answered constellations, and a dashed line shows the Sun's path for the season. Dark sea horizon, pale stars and coral markers. Also: constellation quiz, planetarium, celestial navigation trainer.">
+<meta name="claude:search" content="A star identification game set in a realistic night sky. The player drags to look around, taps constellations and navigation stars, names highlighted ones and hops from star to star across seven unlocking levels. Shaded classical illustrations appear over answered constellations. Early levels show azimuth and zenith angle, and a dashed line follows the Sun. Dark sea horizon, pale stars and coral markers. Also: constellation quiz, planetarium, celestial navigation trainer.">
 <style>
   :root { color-scheme: dark; --ink: #ecf2e8; --dim: #a9c0ba; --deep: #06191d; --panel: #0b272c; --line: #28505280;
     --coral: #ff7d62; --mint: #a5ecc0; --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif; }
@@ -42,6 +42,8 @@
   .pips svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.5; }
   .pips svg.on { fill: currentColor; }
 
+  #credit { margin-top: 20px; font-size: 13px; color: var(--dim); } #credit a { color: inherit; }
+
   /* Round */
   #top { position: fixed; top: 0; left: 0; right: 0; padding: 12px 16px 28px; background: linear-gradient(#06191df2 55%, #06191d00); pointer-events: none; }
   #top button { pointer-events: auto; }
@@ -52,6 +54,8 @@
   #score { font-variant-numeric: tabular-nums; min-width: 3.2em; text-align: right; }
   #prompt { font-size: clamp(22px, 5.6vw, 30px); margin-top: 12px; text-align: center; text-wrap: balance; }
   #sub { text-align: center; color: var(--dim); font-size: 15px; margin-top: 4px; min-height: 1.45em; }
+  #facing { text-align: center; font-size: 15px; font-variant-numeric: tabular-nums; margin-top: 2px; text-shadow: 0 0 6px #031013, 0 0 3px #031013; }
+  #prompt:empty, #sub:empty { display: none; }
   #bottom { position: fixed; bottom: 0; left: 50%; transform: translateX(-50%); width: min(100%, 620px); padding: 16px; }
   #bottom .sheet { background: var(--panel); border-radius: 10px; padding: 16px; }
   #choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -85,13 +89,14 @@
   <header><h1>Star Nav</h1><p>Learn the northern sky the way navigators use it, one figure at a time.</p></header>
   <div id="levels"><ol id="levelList"></ol>
     <div class="row"><button id="explore">Explore the sky</button><button id="reset">Reset progress</button></div>
+    <p id="credit">Illustrations by <a href="http://www.johanmeuris.eu/">Johan Meuris</a> for Stellarium, <a href="https://artlibre.org/licence/lal/en/">Free Art License</a>. Star data from <a href="https://github.com/ofrohn/d3-celestial">d3-celestial</a>.</p>
   </div>
 </main>
 
 <div id="round" hidden>
   <div id="top">
     <div id="bar"><button id="quit">Leave</button><div id="dots" aria-hidden="true"></div><div id="score">0</div></div>
-    <h2 id="prompt" aria-live="polite"></h2><p id="sub" aria-live="polite"></p>
+    <h2 id="prompt" aria-live="polite"></h2><p id="sub" aria-live="polite"></p><p id="facing" hidden></p>
   </div>
   <div id="bottom">
     <div id="ask"><div id="choices"></div><button id="hint">Hint, −40 points</button></div>

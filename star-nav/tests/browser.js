@@ -36,6 +36,7 @@ const L = require("../levels.js"), Q = require("../quiz.js");
       for (let i = 0; i < 10; i++) {
         const q = await page.evaluate(() => { const r = starNav.round; return r.qs[r.i]; });
         const tag = `L${level + 1}-${q.mode}-${q.stage}`;
+        assert.equal(await page.isVisible("#facing"), q.kind === "con", "azimuth readout on constellation levels only");
         if (!seen[tag]) { seen[tag] = 1; await page.waitForTimeout(60); await shot(tag); }
         if (i === 1 && q.mode !== "hop") { await page.click("#hint"); await page.waitForTimeout(750); await shot(`L${level + 1}-hint-${q.mode}`); }
         const wrong = wrongAt.includes(i);

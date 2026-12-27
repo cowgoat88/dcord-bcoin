@@ -66,23 +66,92 @@
   const at = (v) => S.project(cam, S.toLocal(mat, v));
   const up = (v) => S.toLocal(mat, v)[2] > -0.01;
 
-  const layer = document.createElement("canvas"), lx = layer.getContext("2d");
-  // Drawn opaque on its own layer, then laid over the sky at one even transparency.
+  // ---- Pictures: images bent over the sky as a grid of triangles.
+  const layer = document.createElement("canvas"), lx = layer.getContext("2d"), GRID = 8;
+  const art = {};
+  for (const id in Art) {
+    const n = Art[id].size, sky = S.pinned(Art[id].pins), grid = [], rim = [];
+    for (let j = 0; j <= GRID; j++) for (let i = 0; i <= GRID; i++) grid.push(sky((i * n) / GRID, (j * n) / GRID));
+    for (let i = 0; i < 16; i++) rim.push(sky(n / 2 + 0.5 * n * Math.cos(i * 0.3927), n / 2 + 0.5 * n * Math.sin(i * 0.3927)));
+    const mid = sky(n / 2, n / 2);
+    art[id] = { n, grid, rim, mid, radius: Math.max(...rim.map((v) => S.angle(v, mid))), img: null };
+  }
+  function loadArt(id) {
+    const a = art[id]; if (!a || a.asked) return;
+    a.asked = true;
+    const im = new Image();
+    im.onload = () => { // brighten, deepen the shadows and tint like old bronze
+      const c = document.createElement("canvas"), g = c.getContext("2d"); c.width = c.height = a.n;
+      g.drawImage(im, 0, 0, a.n, a.n);
+      g.globalCompositeOperation = "multiply"; g.globalAlpha = 0.45; g.drawImage(im, 0, 0, a.n, a.n);
+      g.globalCompositeOperation = "lighter"; g.globalAlpha = 1; g.drawImage(c, 0, 0); g.globalAlpha = 0.5; g.drawImage(c, 0, 0);
+      g.globalCompositeOperation = "multiply"; g.globalAlpha = 1; g.fillStyle = "#ffd2ab"; g.fillRect(0, 0, a.n, a.n);
+      a.img = c; dirty = true;
+    };
+    im.src = `art/${id}.png`;
+  }
+  function triangle(img, p, q) { // p: screen corners, q: picture corners
+    const [a, b, c] = q, d = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+    const k = [0, 1].map((i) => {
+      const u = p[1][i] - p[0][i], v = p[2][i] - p[0][i];
+      const x = (u * (c[1] - a[1]) - v * (b[1] - a[1])) / d, y = (v * (b[0] - a[0]) - u * (c[0] - a[0])) / d;
+      return [x, y, p[0][i] - x * a[0] - y * a[1]];
+    });
+    const m = [0, 1].map((i) => (p[0][i] + p[1][i] + p[2][i]) / 3);
+    lx.save(); lx.beginPath();
+    for (const t of p) { // grown by a pixel so neighbors overlap without a seam
+      const r = Math.hypot(t[0] - m[0], t[1] - m[1]) || 1; lx.lineTo(t[0] + (t[0] - m[0]) * 1.5 / r, t[1] + (t[1] - m[1]) * 1.5 / r);
+    }
+    lx.clip(); lx.transform(k[0][0], k[1][0], k[0][1], k[1][1], k[0][2], k[1][2]); lx.drawImage(img, 0, 0); lx.restore();
+  }
   function drawArt(m, now) {
+    const a = art[m.id]; loadArt(m.id); if (!a.img) return;
+    if (m.t0 === undefined) m.t0 = now;
     const k = calm ? 1 : S.clamp((now - m.t0) / 700, 0, 1);
     if (k < 1) dirty = true;
     if (layer.width !== cv.width || layer.height !== cv.height) { layer.width = cv.width; layer.height = cv.height; }
     lx.setTransform(1, 0, 0, 1, 0, 0); lx.clearRect(0, 0, layer.width, layer.height);
-    lx.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0); lx.lineCap = lx.lineJoin = "round";
-    const z = S.toLocal(mat, Q.con[m.id].mid).reduce((a, x, i) => a + x * cam.fwd[i], 0);
-    if (z < -0.2) return;
-    const deg = (S.D * cam.s * 2) / (1 + z);
-    for (const h of Art[m.id]) {
-      const p = h.v.map(at); if (p.includes(null)) continue;
-      lx.beginPath(); p.forEach((q, i) => (i ? lx.lineTo(q[0], q[1]) : lx.moveTo(q[0], q[1])));
-      if (h.w) { lx.strokeStyle = h.c; lx.lineWidth = h.w * deg; lx.stroke(); } else { lx.fillStyle = h.c; lx.fill(); }
+    lx.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0);
+    const p = a.grid.map(at), s = a.n / GRID;
+    for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) {
+      const o = j * (GRID + 1) + i, ids = [o, o + 1, o + GRID + 1, o + GRID + 2]; if (ids.some((x) => !p[x])) continue;
+      const q = [[i * s, j * s], [i * s + s, j * s], [i * s, j * s + s], [i * s + s, j * s + s]];
+      triangle(a.img, [p[ids[0]], p[ids[1]], p[ids[2]]], [q[0], q[1], q[2]]);
+      triangle(a.img, [p[ids[1]], p[ids[3]], p[ids[2]]], [q[1], q[3], q[2]]);
     }
-    ctx.globalAlpha = 0.62 * k; ctx.drawImage(layer, 0, 0, W, H); ctx.globalAlpha = 1;
+    // Black in the pictures means empty, so light is added to the sky rather than painted over it.
+    ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = 0.8 * k; ctx.drawImage(layer, 0, 0, W, H);
+    ctx.globalCompositeOperation = "source-over"; ctx.globalAlpha = 1;
+  }
+
+  // ---- Orientation aids, for the constellation levels and exploring only.
+  const guided = () => mode === "explore" || (mode === "round" && R && L.LEVELS[R.level].kind === "con");
+  const POINTS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+  function bearing(h) {
+    const az = Math.round(h.az) % 360;
+    return `${String(az).padStart(3, "0")}° ${POINTS[Math.round(az / 45) % 8]}, zenith angle ${Math.round(90 - h.alt)}°`;
+  }
+  function sayFacing() {
+    const f = "Azimuth " + bearing(view);
+    if ($("facing").textContent !== f) $("facing").textContent = f;
+  }
+  function drawGuides() {
+    ctx.strokeStyle = "#ecf2e833"; ctx.lineWidth = 1;
+    for (const za of [30, 60]) {
+      ctx.beginPath(); let pen = false;
+      for (let a = 0; a <= 360; a += 4) { const p = S.project(cam, S.localOf(a, 90 - za)); if (p) { if (pen) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); } pen = !!p; }
+      ctx.stroke();
+    }
+    const z = S.project(cam, [0, 0, 1]);
+    if (z && z[1] > 125) { ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(z[0] - 8, z[1]); ctx.lineTo(z[0] + 8, z[1]); ctx.moveTo(z[0], z[1] - 8); ctx.lineTo(z[0], z[1] + 8); ctx.stroke(); }
+  }
+  function labelGuides() {
+    for (const za of [30, 60]) { const p = S.project(cam, S.localOf(view.az + (W > 800 ? 24 : 13), 90 - za)); if (p) label(za + "°", p[0], p[1] + 5, "#c9d8d2", 14); }
+    const z = S.project(cam, [0, 0, 1]); if (z && z[1] > 125) label("Zenith", z[0], z[1] + 25, INK, 14);
+    if (mode === "round" && R.answer) return;
+    ctx.strokeStyle = "#ecf2e88c"; ctx.lineWidth = 1.5; ctx.beginPath(); // center sight
+    for (const [x, y] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(W / 2 + 5 * x, H / 2 + 5 * y); ctx.lineTo(W / 2 + 13 * x, H / 2 + 13 * y); }
+    ctx.stroke();
   }
 
   // The Sun is down at 10 pm; this is the track it follows on that date.
@@ -116,12 +185,7 @@
   }
   function labelSun() {
     const t = sun.track;
-    [[t[0], "Sunrise"], [t[60], "Sunset"]].forEach(([l, s]) => { const p = S.project(cam, l); if (p) label(s, p[0], p[1] + 44, SUN, 14); });
-    // Name the line at whichever of three points is on screen and clear of the panels.
-    for (const i of [30, 18, 42]) {
-      const p = S.project(cam, t[i]);
-      if (p && p[0] > 90 && p[0] < W - 90 && p[1] > 130 && p[1] < H - 230) { label("Sun's path, " + dateText(sun.day), p[0], p[1] - 9, SUN, 14); break; }
-    }
+    [[t[0], "Sunrise"], [t[60], "Sunset"]].forEach(([l, s]) => { const p = S.project(cam, l); if (p) label(s, p[0], p[1] + (guided() ? 64 : 44), SUN, 14); });
   }
 
   function strokeFigure(id, color, width) {
@@ -160,6 +224,8 @@
     }
 
     if (mode !== "home") drawSun();
+    const aids = guided();
+    if (aids) drawGuides();
     for (const m of marks) if (m.type === "art") drawArt(m, now);
     const stage = mode === "round" && R && !R.answer ? R.qs[R.i].stage : 0;
     if (stage < 2) {
@@ -182,6 +248,8 @@
 
     drawSea();
     if (mode !== "home") labelSun();
+    if (aids) labelGuides();
+    if (aids) sayFacing();
     drawMarks(now);
     if (mode === "explore") drawNames();
   }
@@ -205,9 +273,14 @@
       if (a && b && a[0] > -50 && a[0] < W + 50) { ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); }
     }
     ctx.stroke();
-    if (mode !== "home") ["N", "NE", "E", "SE", "S", "SW", "W", "NW"].forEach((t, i) => {
+    if (guided()) for (let a = 0; a < 360; a += 10) {
+      const p = S.project(cam, S.localOf(a, 0)); if (!p || p[0] < -30 || p[0] > W + 30) continue;
+      ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(p[0], p[1] + 7); ctx.stroke();
+      label(a + "°", p[0], p[1] + 21, "#c9d8d2", 13);
+    }
+    if (mode !== "home") POINTS.forEach((t, i) => {
       const p = S.project(cam, S.localOf(i * 45, 0));
-      if (p && p[0] > -30 && p[0] < W + 30) label(t, p[0], p[1] + 24, i % 2 ? "#a9c0ba" : INK, i % 2 ? 14 : 20, true);
+      if (p && p[0] > -30 && p[0] < W + 30) label(t, p[0], p[1] + (guided() ? 43 : 24), i % 2 ? "#a9c0ba" : INK, i % 2 ? 14 : 20, true);
     });
   }
 
@@ -223,7 +296,7 @@
       } else if (m.type === "figure" && m.label) {
         const c = Q.con[m.id], p = at(c.mid); if (!p) continue;
         const pts = c.pts.map(at).filter(Boolean), means = (L.CONSTELLATIONS[m.id] || {}).means;
-        const y = m.art ? Math.max(130, Math.min(...Art[m.id].flatMap((h) => h.v).map(at).filter(Boolean).map((q) => q[1])) - 14) : Math.max(...pts.map((q) => q[1])) + 24;
+        const y = m.art ? Math.max(136, Math.min(...art[m.id].rim.map(at).filter(Boolean).map((q) => q[1])) - 14) : Math.max(...pts.map((q) => q[1])) + 24;
         label(c.name + (means ? ", " + means : ""), p[0], y, m.color, 20, true);
       } else if (m.type === "area") {
         const p = at(m.v); if (p) ring(p, m.deg * S.D * cam.s, MINT, 2, [8, 8]);
@@ -239,7 +312,7 @@
       const c = Q.con[id], p = up(c.mid) && at(c.mid);
       if (p && !marks.some((m) => m.id === id)) label(c.name, p[0], p[1], "#a9c0ba", 15, true);
     }
-    if (picked) { const p = at(picked.v); if (p && up(picked.v)) ring(p, 15, CORAL, 2.5); }
+    if (picked && !picked.figure) { const p = at(picked.v); if (p && up(picked.v)) ring(p, 15, CORAL, 2.5); }
   }
 
   // ---------- Camera moves ----------
@@ -257,8 +330,7 @@
     const short = Math.min(W, H * 0.6), s = short / (4 * Math.tan((deg * 1.25 * S.D) / 2));
     return S.clamp((4 * Math.atan(Math.max(W, H) / (4 * s))) / S.D, min, 115);
   }
-  const artRadius = (id) => Math.max(...Art[id].flatMap((h) => h.v).map((v) => S.angle(v, Q.con[id].mid)));
-  const reveal = (id) => glideTo(Q.con[id].mid, fitFov(artRadius(id) * 1.12, 34), 0.06);
+  const reveal = (id) => glideTo(art[id].mid, fitFov(art[id].radius * 1.05, 34), 0.06);
   function targetArea(q) {
     if (q.kind === "con") return Q.con[q.id];
     if (q.kind === "star") return { mid: Q.star[q.id].v, radius: 12 };
@@ -381,7 +453,7 @@
   function setMode(m) {
     mode = m; marks = []; picked = null; glide = null; dirty = true;
     show("home", m === "home"); show("round", m !== "home"); show("done", false);
-    show("ask", m === "round"); show("feedback", false); show("info", m === "explore");
+    show("ask", m === "round"); show("feedback", false); show("info", m === "explore"); show("facing", m === "explore");
     show("dots", m === "round"); show("score", m === "round");
     $("top").style.background = m === "explore" ? "none" : "";
     $("prompt").textContent = $("sub").textContent = "";
@@ -389,6 +461,7 @@
 
   function startLevel(i) {
     setMode("round");
+    if (L.LEVELS[i].kind === "con") L.LEVELS[i].items.forEach(loadArt);
     R = { level: i, qs: Q.buildRound(L.LEVELS[i], saved.misses), i: -1, score: 0, streak: 0, results: [] };
     nextQuestion();
   }
@@ -426,7 +499,7 @@
       b.onclick = () => answer(c); return b;
     }));
     $("hint").disabled = false; $("hint").textContent = "Hint, −40 points";
-    show("ask", true); show("feedback", false); drawDots(); dirty = true;
+    show("ask", true); show("feedback", false); show("facing", guided()); sayFacing(); drawDots(); dirty = true;
   }
 
   function drawDots() {
@@ -472,7 +545,7 @@
       if (q.kind === "con") marks.push({ type: "figure", id: given, color: CORAL, label: true });
       else if (Q.star[given]) marks.push({ type: "star", id: given, color: CORAL, label: true });
     }
-    if (q.kind === "con") marks.push({ type: "art", id: q.id, t0: performance.now() }, { type: "figure", id: q.id, color: MINT, label: true, art: true });
+    if (q.kind === "con") marks.push({ type: "art", id: q.id }, { type: "figure", id: q.id, color: MINT, label: true, art: true });
     else if (q.kind === "star") marks.push({ type: "star", id: q.id, color: MINT, label: true });
     else marks.push({ type: "path", ids: path, color: MINT }, ...path.map((n) => ({ type: "star", id: n, color: MINT, label: true })));
 
@@ -480,10 +553,10 @@
     $("verdict").textContent = right ? `Correct, +${pts}${R.streak > 1 ? `. ${R.streak} in a row` : ""}`
       : q.mode === "name" ? `Not ${Q.nameOf(q.kind, given)}. This is ${name}`
       : q.kind === "hop" ? `That was ${given}` : `That was ${Q.nameOf(q.kind, given)}. ${name} is marked in green`;
-    $("note").textContent = noteFor(q);
+    $("note").textContent = noteFor(q) + (q.kind === "con" ? ` Now at azimuth ${bearing(lookAt(area.mid))}.` : "");
     $("next").textContent = R.i === R.qs.length - 1 ? "See results" : "Next";
     $("sub").textContent = "";
-    show("ask", false); show("feedback", true); drawDots();
+    show("ask", false); show("feedback", true); show("facing", false); drawDots();
     if (q.kind === "con") reveal(q.id); else glideTo(area.mid, fitFov(area.radius));
     dirty = true;
     $("next").focus({ preventScroll: true });
@@ -534,7 +607,7 @@
     $("turn").value = Math.min(364, Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(now.getFullYear(), 0, 1)) / 864e5));
     setDay();
     $("infoName").textContent = "Explore the sky";
-    $("infoText").textContent = "Tap any star or figure. The dashed line is the Sun's path that day, seen from 40°\u00a0N.";
+    $("infoText").textContent = "Tap any star or figure. Seen from 40°\u00a0N.";
   }
   function setDay() {
     const day = +$("turn").value;
@@ -544,23 +617,23 @@
     const s = starAt(x, y, stars.filter((t) => t.mag < 4.6)), id = s ? null : figureAt(x, y);
     marks = []; picked = s; dirty = true;
     if (s) {
-      if (Art[s.con]) marks.push({ type: "art", id: s.con, t0: performance.now() });
+      if (Art[s.con]) marks.push({ type: "art", id: s.con });
       const c = Q.con[s.con], title = s.name || (s.desig && c ? `${s.desig} ${c.gen}` : `HIP ${s.hip}`);
       const nav = L.STARS[s.name] || (L.TOO_FAR_SOUTH.includes(s.name) ? "An almanac navigation star, always low from here." : "");
       $("infoName").textContent = title;
       picked.text = `${c ? c.name + ", " : ""}magnitude ${s.mag.toFixed(1)}. ${nav}`; describe();
     } else if (id) {
       const known = L.CONSTELLATIONS[id];
-      if (known) { marks.push({ type: "art", id, t0: performance.now() }); reveal(id); }
+      if (known) { marks.push({ type: "art", id }); reveal(id); }
       marks.push({ type: "figure", id, color: CORAL });
       $("infoName").textContent = Q.con[id].name + (known ? ", " + known.means : "");
-      $("infoText").textContent = L.CONSTELLATIONS[id] ? L.CONSTELLATIONS[id].note : "Not part of the levels.";
+      picked = { v: Q.con[id].mid, figure: true, text: known ? known.note : "Not part of the levels." }; describe();
     }
   }
   function describe() {
     if (!picked) return;
     const h = lookAt(picked.v);
-    $("infoText").textContent = `${picked.text || ""} ${h.alt > 0 ? `Now ${Math.round(h.alt)}° high, bearing ${String(Math.round(h.az) % 360).padStart(3, "0")}°.` : "Now below the horizon."}`;
+    $("infoText").textContent = `${picked.text || ""} ${h.alt > 0 ? `Azimuth ${bearing(h)}.` : "Now below the horizon."}`;
   }
 
   $("levelList").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) startLevel(+b.dataset.level); });

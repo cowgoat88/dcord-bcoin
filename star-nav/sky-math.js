@@ -89,6 +89,18 @@
     return Array.from({ length: 61 }, (_, i) => toLocal(skyMatrix(lat, half * (i / 30 - 1)), v));
   }
 
+  // Picture pixel -> star direction, from three [x, y, ra, dec] pins.
+  function pinned(pins) {
+    const [a, b, c] = pins, V = pins.map((p) => eqVec(p[2], p[3]));
+    const det = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1]);
+    return (x, y) => {
+      const v = ((x - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (y - a[1])) / det;
+      const w = ((b[0] - a[0]) * (y - a[1]) - (x - a[0]) * (b[1] - a[1])) / det;
+      const s = [0, 1, 2].map((i) => (1 - v - w) * V[0][i] + v * V[1][i] + w * V[2][i]), n = Math.hypot(s[0], s[1], s[2]);
+      return s.map((q) => q / n);
+    };
+  }
+
   function centroid(vs) {
     const s = vs.reduce((a, v) => [a[0] + v[0], a[1] + v[1], a[2] + v[2]], [0, 0, 0]);
     const n = Math.hypot(s[0], s[1], s[2]);
@@ -96,7 +108,7 @@
   }
 
   const api = { D, clamp, mod, eqVec, skyMatrix, toLocal, altAzOf, localOf, altAz, angle,
-    angleToSegment, camera, project, unproject, centroid, sunAt, lstOn, dayOf, sunTrack };
+    angleToSegment, camera, project, unproject, centroid, sunAt, lstOn, dayOf, sunTrack, pinned };
   if (typeof module !== "undefined") module.exports = api;
   else root.Sky = api;
 })(this);

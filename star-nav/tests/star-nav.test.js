@@ -98,12 +98,20 @@ test("10 pm is dark all year, and dates round-trip", () => {
   }
 });
 
-test("every constellation in the levels has a picture on its own stars", () => {
-  const Art = require("../art.js");
+test("every constellation in the levels has a picture pinned to its own stars", () => {
+  const Art = require("../art.js"), fs = require("fs"), path = require("path");
   assert.deepEqual(Object.keys(Art).sort(), Object.keys(L.CONSTELLATIONS).sort());
   for (const id in Art) {
-    const all = Art[id].flatMap((h) => h.v);
-    for (const v of all) { near(Math.hypot(...v), 1, 1e-9); assert.ok(S.angle(v, Q.con[id].mid) < Q.con[id].radius * 2.6, id); }
+    const { size: n, pins } = Art[id], f = S.pinned(pins);
+    const png = fs.readFileSync(path.join(__dirname, "../art", id + ".png"));
+    assert.equal(png.readUInt32BE(16), n); assert.equal(png.readUInt32BE(20), n);
+    for (const [x, y, ra, dec] of pins) assert.ok(S.angle(f(x, y), S.eqVec(ra, dec)) < 1e-4);
+    assert.ok(S.angle(f(n / 2, n / 2), Q.con[id].mid) < Q.con[id].radius, id + " is off its stars");
+    // Not mirrored: seen from inside the sky, picture-right then picture-down turns clockwise.
+    const [o, r, d] = [f(n / 2, n / 2), f(n / 2 + 9, n / 2), f(n / 2, n / 2 + 9)].map((v) => v);
+    const u = r.map((v, i) => v - o[i]), w = d.map((v, i) => v - o[i]);
+    const c = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+    assert.ok(c[0] * o[0] + c[1] * o[1] + c[2] * o[2] > 0, id + " is mirrored");
     assert.ok(L.CONSTELLATIONS[id].means);
   }
 });
