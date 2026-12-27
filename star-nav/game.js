@@ -216,7 +216,7 @@
   const spread = () => { const [a, b] = [...touches.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
   function pan(dx, dy) {
     const k = 1 / (cam.s * S.D);
-    view.az = S.mod(view.az - (dx * k) / Math.max(0.25, Math.cos(view.alt * S.D)), 360);
+    view.az = S.mod(view.az - (dx * k) / Math.max(0.5, Math.cos(view.alt * S.D)), 360);
     view.alt = S.clamp(view.alt + dy * k, 5, 90); glide = null; dirty = true;
   }
   function zoomBy(f) { view.fov = S.clamp(view.fov * f, 25, 120); glide = null; dirty = true; }
