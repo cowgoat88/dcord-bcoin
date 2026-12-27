@@ -81,6 +81,33 @@ test("missed items come up more often", () => {
   assert.ok(count({ Sabik: 3 }) > 1.8 * count({}));
 });
 
+test("the Sun rises and sets where the season says", () => {
+  const bearings = (d) => { const t = S.sunTrack(d, 40); return [t[0], t[30], t[60]].map(S.altAzOf); };
+  const [june, dec, march] = [171, 354, 79].map(bearings);
+  near(june[0].az, 58.7, 0.5); near(june[2].az, 301.3, 0.5); near(june[1].alt, 73.4, 0.2);
+  near(dec[0].az, 121.3, 0.5); near(dec[2].az, 238.7, 0.5); near(dec[1].alt, 26.6, 0.2);
+  near(march[0].az, 90, 1); near(march[2].az, 270, 1);
+  for (const t of [...june, ...dec]) assert.ok(t.alt > -0.01);
+});
+
+test("10 pm is dark all year, and dates round-trip", () => {
+  for (let d = 0; d < 365; d++) {
+    const s = S.sunAt(d), t = S.lstOn(d, 22);
+    assert.ok(S.altAz(s.ra, s.dec, 40, t).alt < -15, "day " + d);
+    assert.ok(Math.abs(S.dayOf(t, 22) - d) <= 1);
+  }
+});
+
+test("every constellation in the levels has a picture on its own stars", () => {
+  const Art = require("../art.js");
+  assert.deepEqual(Object.keys(Art).sort(), Object.keys(L.CONSTELLATIONS).sort());
+  for (const id in Art) {
+    const all = Art[id].flatMap((h) => h.v);
+    for (const v of all) { near(Math.hypot(...v), 1, 1e-9); assert.ok(S.angle(v, Q.con[id].mid) < Q.con[id].radius * 2.6, id); }
+    assert.ok(L.CONSTELLATIONS[id].means);
+  }
+});
+
 test("scoring", () => {
   assert.equal(Q.points({ right: false, seconds: 0, streak: 9 }), 0);
   assert.equal(Q.points({ right: true, seconds: 99, streak: 1 }), 100);

@@ -5,7 +5,8 @@
   const $ = (id) => document.getElementById(id);
   const cv = $("sky"), ctx = cv.getContext("2d");
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const INK = "#ecf2e8", MINT = "#a5ecc0", CORAL = "#ff7d62", LINE = "#8fc7c4";
+  const INK = "#ecf2e8", MINT = "#a5ecc0", CORAL = "#ff7d62", LINE = "#8fc7c4", SUN = "#ffd98a";
+  const HOUR = 22; // every sky is shown at 10 pm local solar time, so the date follows from the stars
 
   // ---------- Saved progress ----------
   const KEY = "starNavProgress";
@@ -65,6 +66,64 @@
   const at = (v) => S.project(cam, S.toLocal(mat, v));
   const up = (v) => S.toLocal(mat, v)[2] > -0.01;
 
+  const layer = document.createElement("canvas"), lx = layer.getContext("2d");
+  // Drawn opaque on its own layer, then laid over the sky at one even transparency.
+  function drawArt(m, now) {
+    const k = calm ? 1 : S.clamp((now - m.t0) / 700, 0, 1);
+    if (k < 1) dirty = true;
+    if (layer.width !== cv.width || layer.height !== cv.height) { layer.width = cv.width; layer.height = cv.height; }
+    lx.setTransform(1, 0, 0, 1, 0, 0); lx.clearRect(0, 0, layer.width, layer.height);
+    lx.setTransform(cv.width / W, 0, 0, cv.height / H, 0, 0); lx.lineCap = lx.lineJoin = "round";
+    const z = S.toLocal(mat, Q.con[m.id].mid).reduce((a, x, i) => a + x * cam.fwd[i], 0);
+    if (z < -0.2) return;
+    const deg = (S.D * cam.s * 2) / (1 + z);
+    for (const h of Art[m.id]) {
+      const p = h.v.map(at); if (p.includes(null)) continue;
+      lx.beginPath(); p.forEach((q, i) => (i ? lx.lineTo(q[0], q[1]) : lx.moveTo(q[0], q[1])));
+      if (h.w) { lx.strokeStyle = h.c; lx.lineWidth = h.w * deg; lx.stroke(); } else { lx.fillStyle = h.c; lx.fill(); }
+    }
+    ctx.globalAlpha = 0.62 * k; ctx.drawImage(layer, 0, 0, W, H); ctx.globalAlpha = 1;
+  }
+
+  // The Sun is down at 10 pm; this is the track it follows on that date.
+  let sun = { day: -1 };
+  function sunNow() {
+    const day = S.dayOf(lst, HOUR);
+    if (day !== sun.day) sun = { day, track: S.sunTrack(day, Q.LATITUDE) };
+    return sun;
+  }
+  function dateText(day) {
+    const d = new Date(2023, 0, 1 + day), n = d.getDate();
+    return (n <= 10 ? "early " : n <= 20 ? "mid-" : "late ") + d.toLocaleString("en", { month: "long" });
+  }
+  function drawSun() {
+    const t = sunNow().track;
+    ctx.strokeStyle = SUN + "a6"; ctx.lineWidth = 2; ctx.setLineDash([9, 9]); ctx.beginPath();
+    let last = null;
+    for (const l of t) {
+      const p = S.project(cam, l);
+      if (p) { if (last) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); }
+      last = p;
+    }
+    ctx.stroke(); ctx.setLineDash([]);
+    for (const l of [t[0], t[60]]) { // half-sunk disc: the sea is drawn over its lower half
+      const p = S.project(cam, l); if (!p) continue;
+      ctx.fillStyle = SUN; ctx.beginPath(); ctx.arc(p[0], p[1], 11, 0, 7); ctx.fill();
+      ctx.strokeStyle = SUN; ctx.lineWidth = 2; ctx.beginPath();
+      for (let a = 0; a < 12; a++) { const c = Math.cos(a * 0.5236), s = Math.sin(a * 0.5236); ctx.moveTo(p[0] + 15 * c, p[1] + 15 * s); ctx.lineTo(p[0] + 21 * c, p[1] + 21 * s); }
+      ctx.stroke();
+    }
+  }
+  function labelSun() {
+    const t = sun.track;
+    [[t[0], "Sunrise"], [t[60], "Sunset"]].forEach(([l, s]) => { const p = S.project(cam, l); if (p) label(s, p[0], p[1] + 44, SUN, 14); });
+    // Name the line at whichever of three points is on screen and clear of the panels.
+    for (const i of [30, 18, 42]) {
+      const p = S.project(cam, t[i]);
+      if (p && p[0] > 90 && p[0] < W - 90 && p[1] > 130 && p[1] < H - 230) { label("Sun's path, " + dateText(sun.day), p[0], p[1] - 9, SUN, 14); break; }
+    }
+  }
+
   function strokeFigure(id, color, width) {
     ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = ctx.lineJoin = "round"; ctx.beginPath();
     for (const l of Q.con[id].lines) {
@@ -100,6 +159,8 @@
       if (p[0] > -r && p[0] < W + r && p[1] > -r && p[1] < H + r) ctx.drawImage(haze, p[0] - r, p[1] - r, r * 2, r * 2);
     }
 
+    if (mode !== "home") drawSun();
+    for (const m of marks) if (m.type === "art") drawArt(m, now);
     const stage = mode === "round" && R && !R.answer ? R.qs[R.i].stage : 0;
     if (stage < 2) {
       const color = LINE + (stage ? "2e" : "70");
@@ -120,6 +181,7 @@
     ctx.globalAlpha = 1;
 
     drawSea();
+    if (mode !== "home") labelSun();
     drawMarks(now);
     if (mode === "explore") drawNames();
   }
@@ -159,7 +221,10 @@
       } else if (m.type === "dots") {
         for (const v of Q.con[m.id].pts) { const p = at(v); if (p) ring(p, 9 + pulse / 2, m.color, 2); }
       } else if (m.type === "figure" && m.label) {
-        const p = at(Q.con[m.id].mid); if (p) label(Q.con[m.id].name, p[0], p[1], m.color, 20, true);
+        const c = Q.con[m.id], p = at(c.mid); if (!p) continue;
+        const pts = c.pts.map(at).filter(Boolean), means = (L.CONSTELLATIONS[m.id] || {}).means;
+        const y = m.art ? Math.max(130, Math.min(...Art[m.id].flatMap((h) => h.v).map(at).filter(Boolean).map((q) => q[1])) - 14) : Math.max(...pts.map((q) => q[1])) + 24;
+        label(c.name + (means ? ", " + means : ""), p[0], y, m.color, 20, true);
       } else if (m.type === "area") {
         const p = at(m.v); if (p) ring(p, m.deg * S.D * cam.s, MINT, 2, [8, 8]);
       } else if (m.type === "path") {
@@ -172,24 +237,28 @@
   function drawNames() {
     for (const id in L.CONSTELLATIONS) {
       const c = Q.con[id], p = up(c.mid) && at(c.mid);
-      if (p) label(c.name, p[0], p[1], "#a9c0ba", 15, true);
+      if (p && !marks.some((m) => m.id === id)) label(c.name, p[0], p[1], "#a9c0ba", 15, true);
     }
     if (picked) { const p = at(picked.v); if (p && up(picked.v)) ring(p, 15, CORAL, 2.5); }
   }
 
   // ---------- Camera moves ----------
   const lookAt = (v) => S.altAzOf(S.toLocal(S.skyMatrix(Q.LATITUDE, lst), v));
-  function glideTo(v, fov) {
-    const h = lookAt(v), alt = S.clamp(h.alt, 12, 84);
+  // "lift" raises the target on screen by a share of the height, clear of the bottom sheet.
+  function glideTo(v, fov, lift = 0) {
+    const s = Math.max(W, H) / (4 * Math.tan(((fov || view.fov) * S.D) / 4));
+    const h = lookAt(v), alt = S.clamp(h.alt - (lift * H) / s / S.D, 5, 84);
     const to = { az: view.az + S.mod(h.az - view.az + 180, 360) - 180, alt, fov: fov || view.fov };
     if (calm) { Object.assign(view, to); dirty = true; return; }
     glide = { from: { ...view }, to, t0: performance.now(), ms: 650 };
   }
   // Field of view that fits an angular radius across the narrow screen side.
-  function fitFov(deg) {
+  function fitFov(deg, min = 60) {
     const short = Math.min(W, H * 0.6), s = short / (4 * Math.tan((deg * 1.25 * S.D) / 2));
-    return S.clamp((4 * Math.atan(Math.max(W, H) / (4 * s))) / S.D, 60, 115);
+    return S.clamp((4 * Math.atan(Math.max(W, H) / (4 * s))) / S.D, min, 115);
   }
+  const artRadius = (id) => Math.max(...Art[id].flatMap((h) => h.v).map((v) => S.angle(v, Q.con[id].mid)));
+  const reveal = (id) => glideTo(Q.con[id].mid, fitFov(artRadius(id) * 1.12, 34), 0.06);
   function targetArea(q) {
     if (q.kind === "con") return Q.con[q.id];
     if (q.kind === "star") return { mid: Q.star[q.id].v, radius: 12 };
@@ -350,6 +419,8 @@
       : q.mode === "name" ? (q.kind === "con" ? "Which constellation is marked?" : "Which star is circled?")
       : q.stage === 2 ? Q.hop[q.id].clue : `Tap ${path.slice(0, -1).join(", ")}, then ${path[path.length - 1]}`;
     $("sub").textContent = q.mode === "hop" ? `${path.length} stars, in order` : q.mode === "find" ? "Drag to look around" : "";
+    const when = `10 pm, ${dateText(sunNow().day)}`;
+    $("sub").textContent = [when, $("sub").textContent].filter(Boolean).join(". ");
     $("choices").replaceChildren(...(q.choices || []).map((c) => {
       const b = document.createElement("button"); b.textContent = Q.nameOf(q.kind, c); b.dataset.id = c;
       b.onclick = () => answer(c); return b;
@@ -401,7 +472,7 @@
       if (q.kind === "con") marks.push({ type: "figure", id: given, color: CORAL, label: true });
       else if (Q.star[given]) marks.push({ type: "star", id: given, color: CORAL, label: true });
     }
-    if (q.kind === "con") marks.push({ type: "figure", id: q.id, color: MINT, label: true });
+    if (q.kind === "con") marks.push({ type: "art", id: q.id, t0: performance.now() }, { type: "figure", id: q.id, color: MINT, label: true, art: true });
     else if (q.kind === "star") marks.push({ type: "star", id: q.id, color: MINT, label: true });
     else marks.push({ type: "path", ids: path, color: MINT }, ...path.map((n) => ({ type: "star", id: n, color: MINT, label: true })));
 
@@ -413,7 +484,8 @@
     $("next").textContent = R.i === R.qs.length - 1 ? "See results" : "Next";
     $("sub").textContent = "";
     show("ask", false); show("feedback", true); drawDots();
-    glideTo(area.mid, fitFov(area.radius)); dirty = true;
+    if (q.kind === "con") reveal(q.id); else glideTo(area.mid, fitFov(area.radius));
+    dirty = true;
     $("next").focus({ preventScroll: true });
   }
   const noteFor = (q) => (q.kind === "con" ? L.CONSTELLATIONS[q.id].note : q.kind === "star" ? L.STARS[q.id] : Q.hop[q.id].note);
@@ -457,22 +529,31 @@
     $("reset").textContent = "Reset progress";
   }
   function explore() {
-    setMode("explore"); Object.assign(view, { az: 0, alt: 35, fov: 95 });
-    $("turn").value = Math.round(lst) % 360;
+    setMode("explore"); Object.assign(view, { az: 180, alt: 32, fov: 100 });
+    const now = new Date();
+    $("turn").value = Math.min(364, Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(now.getFullYear(), 0, 1)) / 864e5));
+    setDay();
     $("infoName").textContent = "Explore the sky";
-    $("infoText").textContent = "Tap any star or figure. The view is from 40°\u00a0N.";
+    $("infoText").textContent = "Tap any star or figure. The dashed line is the Sun's path that day, seen from 40°\u00a0N.";
+  }
+  function setDay() {
+    const day = +$("turn").value;
+    lst = S.lstOn(day, HOUR); $("date").textContent = `${dateText(day)}, 10 pm`; describe(); dirty = true;
   }
   function inspect(x, y) {
     const s = starAt(x, y, stars.filter((t) => t.mag < 4.6)), id = s ? null : figureAt(x, y);
     marks = []; picked = s; dirty = true;
     if (s) {
+      if (Art[s.con]) marks.push({ type: "art", id: s.con, t0: performance.now() });
       const c = Q.con[s.con], title = s.name || (s.desig && c ? `${s.desig} ${c.gen}` : `HIP ${s.hip}`);
       const nav = L.STARS[s.name] || (L.TOO_FAR_SOUTH.includes(s.name) ? "An almanac navigation star, always low from here." : "");
       $("infoName").textContent = title;
       picked.text = `${c ? c.name + ", " : ""}magnitude ${s.mag.toFixed(1)}. ${nav}`; describe();
     } else if (id) {
+      const known = L.CONSTELLATIONS[id];
+      if (known) { marks.push({ type: "art", id, t0: performance.now() }); reveal(id); }
       marks.push({ type: "figure", id, color: CORAL });
-      $("infoName").textContent = Q.con[id].name;
+      $("infoName").textContent = Q.con[id].name + (known ? ", " + known.means : "");
       $("infoText").textContent = L.CONSTELLATIONS[id] ? L.CONSTELLATIONS[id].note : "Not part of the levels.";
     }
   }
@@ -491,7 +572,7 @@
   $("quit").onclick = $("home2").onclick = goHome;
   $("next").onclick = nextQuestion;
   $("hint").onclick = hint;
-  $("turn").oninput = (e) => { lst = +e.target.value; describe(); dirty = true; };
+  $("turn").oninput = setDay;
 
   // Read-only hook for the browser test.
   window.starNav = {

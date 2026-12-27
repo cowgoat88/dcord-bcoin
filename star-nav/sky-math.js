@@ -70,6 +70,25 @@
     return [0, 1, 2].map((i) => x * k * c.right[i] + y * k * c.up[i] + z * c.fwd[i]);
   }
 
+  // Sun on a day of the year (0 = 1 January), good to about a degree.
+  function sunAt(day) {
+    const g = (357.5 + 0.9856 * day) * D, lon = (280 + 0.9856 * day + 1.915 * Math.sin(g) + 0.02 * Math.sin(2 * g)) * D, tilt = 23.44 * D;
+    return { ra: mod(Math.atan2(Math.cos(tilt) * Math.sin(lon), Math.cos(lon)) / D, 360), dec: Math.asin(Math.sin(tilt) * Math.sin(lon)) / D };
+  }
+  // Sidereal time at a local solar hour, and the day on which that time falls at that hour.
+  const lstOn = (day, hour) => mod(sunAt(day).ra + (hour - 12) * 15, 360);
+  function dayOf(lst, hour) {
+    let best = 0, bd = 999;
+    for (let d = 0; d < 365; d++) { const e = Math.abs(mod(lstOn(d, hour) - lst + 180, 360) - 180); if (e < bd) { bd = e; best = d; } }
+    return best;
+  }
+  // The Sun's track over one day, from rising to setting, as local directions.
+  function sunTrack(day, lat) {
+    const dec = sunAt(day).dec, v = eqVec(0, dec);
+    const half = Math.acos(clamp(-Math.tan(lat * D) * Math.tan(dec * D), -1, 1)) / D;
+    return Array.from({ length: 61 }, (_, i) => toLocal(skyMatrix(lat, half * (i / 30 - 1)), v));
+  }
+
   function centroid(vs) {
     const s = vs.reduce((a, v) => [a[0] + v[0], a[1] + v[1], a[2] + v[2]], [0, 0, 0]);
     const n = Math.hypot(s[0], s[1], s[2]);
@@ -77,7 +96,7 @@
   }
 
   const api = { D, clamp, mod, eqVec, skyMatrix, toLocal, altAzOf, localOf, altAz, angle,
-    angleToSegment, camera, project, unproject, centroid };
+    angleToSegment, camera, project, unproject, centroid, sunAt, lstOn, dayOf, sunTrack };
   if (typeof module !== "undefined") module.exports = api;
   else root.Sky = api;
 })(this);
