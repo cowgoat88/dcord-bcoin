@@ -54,8 +54,8 @@ export function inflowCells(t: Terrain): number[] {
 
 export const FLOW = {
   base: 2,
-  construction: { peak: 15, rise: 480, fall: 1100 },
-  flood: { peak: 60, rise: 2000, fall: 5200 },
+  construction: { peak: 22, rise: 600, fall: 1500 },
+  flood: { peak: 60, rise: 1200, fall: 3200 },
 };
 
 /** Asymmetric hydrograph with a smooth peak and tail, m3/s. */

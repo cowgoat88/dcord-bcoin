@@ -19,6 +19,9 @@ export class Terrain {
   /** ground before any works or erosion, for cut/fill and erosion maps */
   readonly original: Float64Array;
 
+  /** material inside a zoned embankment; null where the cell is not part of one */
+  zoned: ((k: number, z: number) => MatId | null) | null = null;
+
   constructor(grid: Grid, private water: Water) {
     this.nx = grid.nx; this.ny = grid.ny; this.dx = grid.dx;
     const N = grid.nx * grid.ny;
@@ -39,7 +42,8 @@ export class Terrain {
 
   surface(k: number): MatId {
     if (this.dep[k] > 1e-3) return MAT.SAND;
-    if (this.z[k] - this.dep[k] > this.nat[k] + 1e-3) return this.fillMat[k] as MatId;
+    if (this.z[k] - this.dep[k] > this.nat[k] + 1e-3)
+      return this.zoned?.(k, this.z[k] - 1e-3) ?? (this.fillMat[k] as MatId);
     if (this.z[k] <= this.rock[k] + 1e-3) return MAT.ROCK;
     return this.natMat[k] as MatId;
   }

@@ -44,7 +44,7 @@ export type MatId = (typeof MAT)[keyof typeof MAT];
 export const MATERIALS: Material[] = [
   { id: MAT.CLAY, name: 'Clay', gamma: 19, gammaSat: 20, c: 12, phi: 25, k: 1e-9, e: 0.6, tauC: 8, kd: 5e-7, d: 0, repose: 1.3, n: 0.028, cost: 11, ru: 0.35, color: 0x9a5b3c,
     note: 'Nearly watertight and slow to erode. Weak, and holds pore pressure during construction, so it needs flatter slopes.' },
-  { id: MAT.SILT, name: 'Silty loam', gamma: 18.5, gammaSat: 19.8, c: 5, phi: 29, k: 1e-7, e: 0.6, tauC: 2, kd: 4e-6, d: 0, repose: 1.0, n: 0.028, cost: 6, ru: 0.2, color: 0xb08b57,
+  { id: MAT.SILT, name: 'Silty loam', gamma: 18.5, gammaSat: 19.8, c: 2, phi: 29, k: 1e-7, e: 0.6, tauC: 2, kd: 9e-6, d: 0, repose: 1.0, n: 0.028, cost: 6, ru: 0.2, color: 0xb08b57,
     note: 'Cheap local fill. Moderate seepage. Erodes quickly once water runs over it.' },
   { id: MAT.SAND, name: 'Sand', gamma: 18, gammaSat: 20, c: 0, phi: 34, k: 1e-4, e: 0.6, tauC: 0.4, kd: 1.2e-5, d: 0.0007, repose: 0.65, n: 0.025, cost: 8, ru: 0, color: 0xd9c48a,
     note: 'Strong when dry and drains freely. Leaks heavily and washes out fast.' },
