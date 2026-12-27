@@ -1,0 +1,503 @@
+// Rendering, input and round flow.
+(function () {
+  "use strict";
+  const S = Sky, Q = Quiz, L = Levels;
+  const $ = (id) => document.getElementById(id);
+  const cv = $("sky"), ctx = cv.getContext("2d");
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const INK = "#ecf2e8", MINT = "#a5ecc0", CORAL = "#ff7d62", LINE = "#8fc7c4";
+
+  // ---------- Saved progress ----------
+  const KEY = "starNavProgress";
+  let saved = { best: {}, misses: {} };
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY));
+    if (s && s.best && s.misses) saved = s;
+  } catch (e) { /* storage unavailable: play without saving */ }
+  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) { /* as above */ } };
+  const unlocked = (i) => i === 0 || (saved.best[L.LEVELS[i - 1].id] || 0) >= Q.PASS;
+
+  // ---------- Sky state ----------
+  const view = { az: 340, alt: 40, fov: 90 };
+  let W = 0, H = 0, lst = 160, mode = "home"; // home | round | explore
+  let glide = null, dirty = true, marks = [], picked = null;
+  let R = null; // current round, plain data
+
+  const stars = SkyData.stars.map((s) => ({ hip: s[0], ra: s[1], dec: s[2], mag: s[3], name: s[5], desig: s[6], con: s[7],
+    v: S.eqVec(s[1], s[2]), color: tint(s[4]), r: Math.max(0.5, 4.4 - 0.7 * s[3]) }));
+  function tint(bv) {
+    return bv < 0 ? "#c4dcff" : bv < 0.3 ? "#e8f1ff" : bv < 0.7 ? "#fffdf2" : bv < 1.2 ? "#ffe9c4" : "#ffc79a";
+  }
+
+  function sprite(rgb, a) {
+    const c = document.createElement("canvas"); c.width = c.height = 128;
+    const g = c.getContext("2d"), f = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    f.addColorStop(0, `rgba(${rgb},${a})`); f.addColorStop(0.35, `rgba(${rgb},${a * 0.35})`); f.addColorStop(1, `rgba(${rgb},0)`);
+    g.fillStyle = f; g.fillRect(0, 0, 128, 128); return c;
+  }
+  const glow = sprite("225,240,255", 0.55), haze = sprite("190,222,218", 0.06);
+
+  // Milky Way: soft blobs along the galactic equator, wider and denser toward Sagittarius.
+  const milky = (() => {
+    const pole = S.eqVec(192.86, 27.13), core = S.eqVec(266.4, -28.94);
+    const side = [pole[1] * core[2] - pole[2] * core[1], pole[2] * core[0] - pole[0] * core[2], pole[0] * core[1] - pole[1] * core[0]];
+    const out = [];
+    for (let i = 0; i < 180; i++) {
+      const a = i * 2 * S.D, wob = 0.07 * Math.sin(i * 2.4) + 0.04 * Math.sin(i * 5.1), near = (1 + Math.cos(a)) / 2;
+      const p = [0, 1, 2].map((k) => Math.cos(a) * core[k] + Math.sin(a) * side[k] + wob * pole[k]);
+      const n = Math.hypot(...p);
+      out.push({ v: p.map((x) => x / n), size: 6 + 7 * near + 2.5 * Math.sin(i * 1.7) });
+    }
+    return out;
+  })();
+
+  function resize() {
+    const d = Math.min(2, devicePixelRatio || 1);
+    W = innerWidth; H = innerHeight;
+    cv.width = Math.round(W * d); cv.height = Math.round(H * d);
+    ctx.setTransform(d, 0, 0, d, 0, 0); dirty = true;
+  }
+  addEventListener("resize", resize);
+
+  // ---------- Drawing ----------
+  let cam, mat;
+  function aim() { cam = S.camera(view, W, H); mat = S.skyMatrix(Q.LATITUDE, lst); }
+  const at = (v) => S.project(cam, S.toLocal(mat, v));
+  const up = (v) => S.toLocal(mat, v)[2] > -0.01;
+
+  function strokeFigure(id, color, width) {
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = ctx.lineJoin = "round"; ctx.beginPath();
+    for (const l of Q.con[id].lines) {
+      let pen = false;
+      for (const v of l) {
+        const p = at(v);
+        if (p) { if (pen) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); }
+        pen = !!p;
+      }
+    }
+    ctx.stroke();
+  }
+  function ring(p, r, color, width, dash) {
+    ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash || []);
+    ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+  }
+  function label(text, x, y, color, size, serif) {
+    ctx.font = (serif ? "600 " : "") + size + "px " + (serif ? 'Palatino, "Palatino Linotype", Georgia, serif' : "system-ui, sans-serif");
+    ctx.textAlign = "center"; ctx.lineWidth = 4; ctx.strokeStyle = "#06191dcc"; ctx.lineJoin = "round";
+    ctx.strokeText(text, x, y); ctx.fillStyle = color; ctx.fillText(text, x, y);
+  }
+
+  function draw(now) {
+    aim();
+    const horizonY = H / 2 + 2 * cam.s * Math.tan((view.alt * S.D) / 2);
+    const g = ctx.createLinearGradient(0, horizonY - cam.s * 1.5, 0, horizonY);
+    g.addColorStop(0, "#041216"); g.addColorStop(0.55, "#0a2b31"); g.addColorStop(0.88, "#1c5254"); g.addColorStop(1, "#4b8078");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+
+    for (const b of milky) {
+      const p = at(b.v); if (!p) continue;
+      const r = b.size * S.D * cam.s * 1.6;
+      if (p[0] > -r && p[0] < W + r && p[1] > -r && p[1] < H + r) ctx.drawImage(haze, p[0] - r, p[1] - r, r * 2, r * 2);
+    }
+
+    const stage = mode === "round" && R && !R.answer ? R.qs[R.i].stage : 0;
+    if (stage < 2) {
+      const color = LINE + (stage ? "2e" : "70");
+      for (const id in Q.con) if (up(Q.con[id].mid)) strokeFigure(id, color, 1.2);
+    }
+    for (const m of marks) if (m.type === "figure") strokeFigure(m.id, m.color, 2.6);
+
+    const zoom = S.clamp(Math.sqrt(90 / view.fov), 0.85, 1.7);
+    for (const s of stars) {
+      if (!up(s.v)) continue;
+      const p = at(s.v);
+      if (!p || p[0] < -20 || p[0] > W + 20 || p[1] < -20 || p[1] > H + 20) continue;
+      const r = s.r * zoom;
+      if (s.mag < 2.2) { const q = r * 5; ctx.drawImage(glow, p[0] - q, p[1] - q, q * 2, q * 2); }
+      ctx.globalAlpha = S.clamp(1.25 - s.mag * 0.13, 0.4, 1); ctx.fillStyle = s.color;
+      ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7); ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+
+    drawSea();
+    drawMarks(now);
+    if (mode === "explore") drawNames();
+  }
+
+  function drawSea() {
+    const pts = [];
+    for (let a = -90; a <= 90; a += 3) pts.push(S.project(cam, S.localOf(view.az + a, 0)));
+    const low = Math.max(H, ...pts.map((p) => p[1])) + 50, top = Math.min(...pts.map((p) => p[1]));
+    if (top > H) return;
+    const g = ctx.createLinearGradient(0, pts[30][1], 0, Math.max(H, pts[30][1] + 60));
+    g.addColorStop(0, "#0d3437"); g.addColorStop(0.25, "#08252a"); g.addColorStop(1, "#041417");
+    ctx.fillStyle = g; ctx.beginPath(); pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])));
+    ctx.lineTo(pts[60][0], low); ctx.lineTo(pts[0][0], low); ctx.closePath(); ctx.fill();
+    ctx.strokeStyle = "#8fc7b955"; ctx.lineWidth = 1.5; ctx.beginPath();
+    pts.forEach((p, i) => (i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]))); ctx.stroke();
+    // Swell: short glints fixed to bearings.
+    ctx.strokeStyle = "#5f9a944d"; ctx.beginPath();
+    for (let i = 0; i < 150; i++) {
+      const az = (i * 137.5) % 360, d = 1.5 + ((i * 7.3) % 28), len = 0.4 + d * 0.09;
+      const a = S.project(cam, S.localOf(az, -d)), b = S.project(cam, S.localOf(az + len, -d));
+      if (a && b && a[0] > -50 && a[0] < W + 50) { ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); }
+    }
+    ctx.stroke();
+    if (mode !== "home") ["N", "NE", "E", "SE", "S", "SW", "W", "NW"].forEach((t, i) => {
+      const p = S.project(cam, S.localOf(i * 45, 0));
+      if (p && p[0] > -30 && p[0] < W + 30) label(t, p[0], p[1] + 24, i % 2 ? "#a9c0ba" : INK, i % 2 ? 14 : 20, true);
+    });
+  }
+
+  function drawMarks(now) {
+    const pulse = calm ? 0 : 3 * Math.sin(now / 260);
+    for (const m of marks) {
+      if (m.type === "star") {
+        const p = at(Q.star[m.id].v); if (!p) continue;
+        ring(p, 15 + (m.pulse ? pulse : 0), m.color, 2.5);
+        if (m.label) label(m.id, p[0], p[1] - 24, m.color, 16);
+      } else if (m.type === "dots") {
+        for (const v of Q.con[m.id].pts) { const p = at(v); if (p) ring(p, 9 + pulse / 2, m.color, 2); }
+      } else if (m.type === "figure" && m.label) {
+        const p = at(Q.con[m.id].mid); if (p) label(Q.con[m.id].name, p[0], p[1], m.color, 20, true);
+      } else if (m.type === "area") {
+        const p = at(m.v); if (p) ring(p, m.deg * S.D * cam.s, MINT, 2, [8, 8]);
+      } else if (m.type === "path") {
+        ctx.strokeStyle = m.color; ctx.lineWidth = 2; ctx.setLineDash([3, 6]); ctx.beginPath();
+        m.ids.forEach((n, i) => { const p = at(Q.star[n].v); if (p) i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1]); });
+        ctx.stroke(); ctx.setLineDash([]);
+      }
+    }
+  }
+  function drawNames() {
+    for (const id in L.CONSTELLATIONS) {
+      const c = Q.con[id], p = up(c.mid) && at(c.mid);
+      if (p) label(c.name, p[0], p[1], "#a9c0ba", 15, true);
+    }
+    if (picked) { const p = at(picked.v); if (p && up(picked.v)) ring(p, 15, CORAL, 2.5); }
+  }
+
+  // ---------- Camera moves ----------
+  const lookAt = (v) => S.altAzOf(S.toLocal(S.skyMatrix(Q.LATITUDE, lst), v));
+  function glideTo(v, fov) {
+    const h = lookAt(v), alt = S.clamp(h.alt, 12, 84);
+    const to = { az: view.az + S.mod(h.az - view.az + 180, 360) - 180, alt, fov: fov || view.fov };
+    if (calm) { Object.assign(view, to); dirty = true; return; }
+    glide = { from: { ...view }, to, t0: performance.now(), ms: 650 };
+  }
+  // Field of view that fits an angular radius across the narrow screen side.
+  function fitFov(deg) {
+    const short = Math.min(W, H * 0.6), s = short / (4 * Math.tan((deg * 1.25 * S.D) / 2));
+    return S.clamp((4 * Math.atan(Math.max(W, H) / (4 * s))) / S.D, 60, 115);
+  }
+  function targetArea(q) {
+    if (q.kind === "con") return Q.con[q.id];
+    if (q.kind === "star") return { mid: Q.star[q.id].v, radius: 12 };
+    const pts = Q.hop[q.id].path.map((n) => Q.star[n].v), mid = S.centroid(pts);
+    return { mid, radius: Math.max(...pts.map((p) => S.angle(p, mid))) };
+  }
+
+  function frame(now) {
+    if (glide) {
+      const k = Math.min(1, (now - glide.t0) / glide.ms), e = k * k * (3 - 2 * k);
+      for (const p of ["az", "alt", "fov"]) view[p] = glide.from[p] + (glide.to[p] - glide.from[p]) * S.clamp(e, 0, 1);
+      if (k >= 1) glide = null;
+      dirty = true;
+    }
+    if (mode === "home" && !calm) { lst = S.mod(lst + 0.0015, 360); dirty = true; }
+    if (!calm && marks.some((m) => m.pulse || m.type === "dots")) dirty = true;
+    if (dirty) { dirty = false; draw(now); }
+    requestAnimationFrame(frame);
+  }
+
+  // ---------- Input ----------
+  const touches = new Map();
+  let moved = 0, pinch = 0;
+  const spread = () => { const [a, b] = [...touches.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  function pan(dx, dy) {
+    const k = 1 / (cam.s * S.D);
+    view.az = S.mod(view.az - (dx * k) / Math.max(0.25, Math.cos(view.alt * S.D)), 360);
+    view.alt = S.clamp(view.alt + dy * k, 5, 90); glide = null; dirty = true;
+  }
+  function zoomBy(f) { view.fov = S.clamp(view.fov * f, 25, 120); glide = null; dirty = true; }
+  cv.addEventListener("pointerdown", (e) => {
+    try { cv.setPointerCapture(e.pointerId); } catch (err) { /* pointer already gone */ }
+    if (!touches.size) moved = 0;
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (touches.size === 2) { pinch = spread(); moved = 99; }
+  });
+  cv.addEventListener("pointermove", (e) => {
+    const t = touches.get(e.pointerId); if (!t) return;
+    const dx = e.clientX - t.x, dy = e.clientY - t.y;
+    t.x = e.clientX; t.y = e.clientY;
+    if (touches.size === 2) { const d = spread(); if (d > 0 && pinch > 0) zoomBy(pinch / d); pinch = d; return; }
+    moved += Math.hypot(dx, dy);
+    if (moved > 7) pan(dx, dy);
+  });
+  const lift = (e) => {
+    if (!touches.delete(e.pointerId)) return;
+    if (e.type === "pointerup" && moved <= 7 && !touches.size) tap(e.clientX, e.clientY);
+  };
+  cv.addEventListener("pointerup", lift);
+  cv.addEventListener("pointercancel", lift);
+  cv.addEventListener("wheel", (e) => { e.preventDefault(); zoomBy(Math.exp(S.clamp(e.deltaY, -100, 100) * 0.0015)); }, { passive: false });
+  addEventListener("keydown", (e) => {
+    if (e.target.tagName === "INPUT") return;
+    const p = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key];
+    if (p && mode !== "home") { e.preventDefault(); pan(...p); }
+    else if (e.key === "+" || e.key === "=") zoomBy(0.9);
+    else if (e.key === "-") zoomBy(1.1);
+    else if (/^[1-4]$/.test(e.key) && mode === "round" && !R.answer && $("done").hidden) {
+      const b = $("choices").children[e.key - 1]; if (b && !b.disabled) b.click();
+    }
+  });
+
+  // Nearest star on screen within finger reach. "want" wins a close call.
+  function starAt(x, y, list, want) {
+    aim();
+    let best = null, bd = 28;
+    for (const s of list) {
+      if (!up(s.v)) continue;
+      const p = at(s.v); if (!p) continue;
+      const d = Math.hypot(p[0] - x, p[1] - y);
+      if (s.name === want && d < 16) return s;
+      if (d + s.mag < bd) { bd = d + s.mag; best = s; }
+    }
+    return best;
+  }
+  function figureAt(x, y, want) {
+    aim();
+    const l = S.unproject(cam, x, y);
+    if (l[2] < 0) return null;
+    const v = [0, 1, 2].map((i) => l[0] * mat[0][i] + l[1] * mat[1][i] + l[2] * mat[2][i]);
+    const dist = (id) => {
+      let d = 180;
+      for (const line of Q.con[id].lines) for (let i = 1; i < line.length; i++) d = Math.min(d, S.angleToSegment(v, line[i - 1], line[i]));
+      return d;
+    };
+    let best = null, bd = 8;
+    for (const id in Q.con) { const d = dist(id); if (d < bd) { bd = d; best = id; } }
+    return want && best && best !== want && dist(want) < bd + 1 ? want : best;
+  }
+  const bright = stars.filter((s) => s.name && s.mag <= 3.6);
+
+  function tap(x, y) {
+    if (mode === "explore") return inspect(x, y);
+    if (mode !== "round" || R.answer) return;
+    const q = R.qs[R.i];
+    if (q.mode === "find" && q.kind === "con") {
+      const id = figureAt(x, y, q.id);
+      if (id) answer(id); else $("sub").textContent = "No figure there. Tap on or beside its stars.";
+    } else if (q.mode === "find") {
+      const s = starAt(x, y, bright, q.id);
+      if (s) answer(s.name); else $("sub").textContent = "No bright star there. Zoom in if it is crowded.";
+    } else if (q.mode === "hop") {
+      const path = Q.hop[q.id].path, s = starAt(x, y, bright, path[R.hopped]);
+      if (!s) { $("sub").textContent = "No bright star there. Zoom in if it is crowded."; return; }
+      if (s.name !== path[R.hopped]) {
+        if (path.slice(0, R.hopped).includes(s.name)) return; // repeat tap on a star already reached
+        return answer(s.name);
+      }
+      R.hopped++;
+      if (R.hopped === path.length) return answer(q.id);
+      marks = marks.filter((m) => m.type !== "area" && m.type !== "path");
+      marks.push({ type: "star", id: s.name, color: MINT, label: true }, { type: "path", ids: path.slice(0, R.hopped), color: MINT });
+      $("sub").textContent = `${s.name} reached. ${path.length - R.hopped} to go.`;
+      dirty = true;
+    }
+  }
+
+  // ---------- Rounds ----------
+  const show = (id, on) => { $(id).hidden = !on; };
+  function setMode(m) {
+    mode = m; marks = []; picked = null; glide = null; dirty = true;
+    show("home", m === "home"); show("round", m !== "home"); show("done", false);
+    show("ask", m === "round"); show("feedback", false); show("info", m === "explore");
+    show("dots", m === "round"); show("score", m === "round");
+    $("top").style.background = m === "explore" ? "none" : "";
+    $("prompt").textContent = $("sub").textContent = "";
+  }
+
+  function startLevel(i) {
+    setMode("round");
+    R = { level: i, qs: Q.buildRound(L.LEVELS[i], saved.misses), i: -1, score: 0, streak: 0, results: [] };
+    nextQuestion();
+  }
+
+  function nextQuestion() {
+    R.i++;
+    if (R.i >= R.qs.length) return finish();
+    Object.assign(R, { answer: null, hint: false, hopped: 0, t0: Date.now() });
+    const q = R.qs[R.i], area = targetArea(q);
+    lst = q.lst; glide = null;
+    const h = lookAt(area.mid);
+    Object.assign(view, q.mode === "find"
+      ? { az: h.az + q.turn / Math.max(0.35, Math.cos(h.alt * S.D)), alt: S.clamp(h.alt + q.tilt, 15, 80), fov: 95 }
+      : { az: h.az, alt: S.clamp(h.alt, 12, 84), fov: q.mode === "hop" ? fitFov(area.radius) : S.clamp(fitFov(area.radius), 80, 115) });
+    showQuestion();
+  }
+
+  function showQuestion() {
+    const q = R.qs[R.i], name = Q.nameOf(q.kind, q.id);
+    marks = [];
+    if (q.mode === "name") {
+      if (q.kind === "star") marks.push({ type: "star", id: q.id, color: CORAL, pulse: true });
+      else if (q.stage === 2) marks.push({ type: "dots", id: q.id, color: CORAL });
+      else marks.push({ type: "figure", id: q.id, color: CORAL + (q.stage ? "99" : "") });
+    }
+    const path = q.mode === "hop" && Q.hop[q.id].path;
+    $("prompt").textContent = q.mode === "find" ? `Tap ${name}`
+      : q.mode === "name" ? (q.kind === "con" ? "Which constellation is marked?" : "Which star is circled?")
+      : q.stage === 2 ? Q.hop[q.id].clue : `Tap ${path.slice(0, -1).join(", ")}, then ${path[path.length - 1]}`;
+    $("sub").textContent = q.mode === "hop" ? `${path.length} stars, in order` : q.mode === "find" ? "Drag to look around" : "";
+    $("choices").replaceChildren(...(q.choices || []).map((c) => {
+      const b = document.createElement("button"); b.textContent = Q.nameOf(q.kind, c); b.dataset.id = c;
+      b.onclick = () => answer(c); return b;
+    }));
+    $("hint").disabled = false; $("hint").textContent = "Hint, −40 points";
+    show("ask", true); show("feedback", false); drawDots(); dirty = true;
+  }
+
+  function drawDots() {
+    $("score").textContent = R.score;
+    $("dots").innerHTML = R.qs.map((_, i) => `<i class="${i < R.results.length ? (R.results[i] ? "good" : "bad") : i === R.i ? "now" : ""}"></i>`).join("");
+  }
+
+  function hint() {
+    const q = R.qs[R.i];
+    if (R.answer || (R.hint && q.mode !== "hop")) return;
+    R.hint = true;
+    if (q.mode === "name") {
+      const wrong = [...$("choices").children].filter((b) => b.dataset.id !== q.id);
+      wrong.sort(() => Math.random() - 0.5).slice(0, 2).forEach((b) => { b.disabled = true; });
+    } else {
+      const v = q.mode === "hop" ? Q.star[Q.hop[q.id].path[R.hopped]].v : targetArea(q).mid;
+      const deg = q.mode === "hop" ? 6 : q.kind === "con" ? 18 : 12;
+      // Offset the circle so its center does not give the answer away.
+      const turn = Math.random() * 6.28, east = S.centroid([[-v[1], v[0], 1e-9]]);
+      const north = [v[1] * east[2] - v[2] * east[1], v[2] * east[0] - v[0] * east[2], v[0] * east[1] - v[1] * east[0]];
+      const off = Math.tan(deg * 0.5 * S.D);
+      const c = S.centroid([v.map((x, i) => x + off * (Math.cos(turn) * east[i] + Math.sin(turn) * north[i]))]);
+      marks = marks.filter((m) => m.type !== "area"); marks.push({ type: "area", v: c, deg });
+      glideTo(c);
+    }
+    $("hint").textContent = q.mode === "hop" ? "Show the next star's area" : "Hint used";
+    $("hint").disabled = q.mode !== "hop";
+    dirty = true;
+  }
+
+  function answer(given) {
+    if (R.answer) return;
+    const q = R.qs[R.i], right = given === q.id, area = targetArea(q);
+    R.streak = right ? R.streak + 1 : 0;
+    const pts = Q.points({ right, seconds: (Date.now() - R.t0) / 1000, streak: R.streak, hint: R.hint, mode: q.mode });
+    R.score += pts; R.results.push(right); R.answer = given;
+    const m = saved.misses[q.id] || 0;
+    saved.misses[q.id] = right ? Math.max(0, m - 1) : Math.min(4, m + 1); save();
+
+    const name = Q.nameOf(q.kind, q.id), path = q.kind === "hop" && Q.hop[q.id].path;
+    marks = [];
+    if (!right && q.mode !== "name") {
+      if (q.kind === "con") marks.push({ type: "figure", id: given, color: CORAL, label: true });
+      else if (Q.star[given]) marks.push({ type: "star", id: given, color: CORAL, label: true });
+    }
+    if (q.kind === "con") marks.push({ type: "figure", id: q.id, color: MINT, label: true });
+    else if (q.kind === "star") marks.push({ type: "star", id: q.id, color: MINT, label: true });
+    else marks.push({ type: "path", ids: path, color: MINT }, ...path.map((n) => ({ type: "star", id: n, color: MINT, label: true })));
+
+    $("verdict").className = right ? "good" : "bad";
+    $("verdict").textContent = right ? `Correct, +${pts}${R.streak > 1 ? `. ${R.streak} in a row` : ""}`
+      : q.mode === "name" ? `Not ${Q.nameOf(q.kind, given)}. This is ${name}`
+      : q.kind === "hop" ? `That was ${given}` : `That was ${Q.nameOf(q.kind, given)}. ${name} is marked in green`;
+    $("note").textContent = noteFor(q);
+    $("next").textContent = R.i === R.qs.length - 1 ? "See results" : "Next";
+    $("sub").textContent = "";
+    show("ask", false); show("feedback", true); drawDots();
+    glideTo(area.mid, fitFov(area.radius)); dirty = true;
+    $("next").focus({ preventScroll: true });
+  }
+  const noteFor = (q) => (q.kind === "con" ? L.CONSTELLATIONS[q.id].note : q.kind === "star" ? L.STARS[q.id] : Q.hop[q.id].note);
+
+  const pip = (on) => `<svg viewBox="0 0 24 24" class="${on ? "on" : ""}"><path d="M12 1.5l2.6 7.9 7.9 2.6-7.9 2.6L12 22.5l-2.6-7.9L1.5 12l7.9-2.6z"/></svg>`;
+  const pips = (n) => [1, 2, 3].map((i) => pip(i <= n)).join("");
+
+  function finish() {
+    const lv = L.LEVELS[R.level], right = R.results.filter(Boolean).length, passed = right >= Q.PASS;
+    saved.best[lv.id] = Math.max(saved.best[lv.id] || 0, right); save();
+    const next = L.LEVELS[R.level + 1];
+    marks = []; dirty = true; R.answer = "done";
+    show("done", true); show("feedback", false); show("ask", false);
+    $("doneTitle").textContent = passed ? `${lv.name} complete` : `${right} of ${Q.ROUND} correct`;
+    $("donePips").innerHTML = pips(Q.starsFor(right));
+    $("doneText").textContent = passed
+      ? `${right} of ${Q.ROUND} correct, ${R.score} points.${next ? ` ${next.name} is open.` : " That was the last level."}`
+      : `${R.score} points. ${Q.PASS} correct answers open the next level.`;
+    const ids = [...new Set(R.qs.filter((_, i) => !R.results[i]).map((q) => q.id))];
+    $("missed").replaceChildren(...ids.map((id) => {
+      const li = document.createElement("li"), b = document.createElement("strong"), q = R.qs.find((x) => x.id === id);
+      b.textContent = (q.kind === "hop" ? Q.hop[id].path.join(" to ") : Q.nameOf(q.kind, id)) + ". ";
+      li.append(b, noteFor(q)); return li;
+    }));
+    $("again").textContent = passed && next ? `Play ${next.name}` : "Try again";
+    $("again").onclick = () => startLevel(passed && next ? R.level + 1 : R.level);
+    $("again").focus({ preventScroll: true });
+  }
+
+  // ---------- Home and explore ----------
+  function goHome() {
+    R = null; setMode("home"); lst = 16; // Orion rising out of the sea
+    Object.assign(view, W >= 900 ? { az: 87, alt: 21, fov: 100 } : { az: 104, alt: -23, fov: 100 });
+    let fresh = true;
+    $("levelList").innerHTML = L.LEVELS.map((l, i) => {
+      const best = saved.best[l.id] || 0, open = unlocked(i), next = open && best < Q.PASS && fresh;
+      if (next) fresh = false;
+      const rank = !open ? "Locked" : best >= Q.PASS ? `<span class="pips" role="img" aria-label="${Q.starsFor(best)} of 3 stars">${pips(Q.starsFor(best))}</span>` : "Play";
+      return `<li class="${next ? "next" : ""}"><button data-level="${i}" ${open ? "" : "disabled"}><h3>${l.name}</h3><small>${l.blurb}</small><span class="rank">${rank}</span></button></li>`;
+    }).join("");
+    $("reset").textContent = "Reset progress";
+  }
+  function explore() {
+    setMode("explore"); Object.assign(view, { az: 0, alt: 35, fov: 95 });
+    $("turn").value = Math.round(lst) % 360;
+    $("infoName").textContent = "Explore the sky";
+    $("infoText").textContent = "Tap any star or figure. The view is from 40°\u00a0N.";
+  }
+  function inspect(x, y) {
+    const s = starAt(x, y, stars.filter((t) => t.mag < 4.6)), id = s ? null : figureAt(x, y);
+    marks = []; picked = s; dirty = true;
+    if (s) {
+      const c = Q.con[s.con], title = s.name || (s.desig && c ? `${s.desig} ${c.gen}` : `HIP ${s.hip}`);
+      const nav = L.STARS[s.name] || (L.TOO_FAR_SOUTH.includes(s.name) ? "An almanac navigation star, always low from here." : "");
+      $("infoName").textContent = title;
+      picked.text = `${c ? c.name + ", " : ""}magnitude ${s.mag.toFixed(1)}. ${nav}`; describe();
+    } else if (id) {
+      marks.push({ type: "figure", id, color: CORAL });
+      $("infoName").textContent = Q.con[id].name;
+      $("infoText").textContent = L.CONSTELLATIONS[id] ? L.CONSTELLATIONS[id].note : "Not part of the levels.";
+    }
+  }
+  function describe() {
+    if (!picked) return;
+    const h = lookAt(picked.v);
+    $("infoText").textContent = `${picked.text || ""} ${h.alt > 0 ? `Now ${Math.round(h.alt)}° high, bearing ${String(Math.round(h.az) % 360).padStart(3, "0")}°.` : "Now below the horizon."}`;
+  }
+
+  $("levelList").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) startLevel(+b.dataset.level); });
+  $("explore").onclick = explore;
+  $("reset").onclick = (e) => {
+    if (e.target.textContent === "Reset progress") { e.target.textContent = "Tap again to erase"; return; }
+    saved = { best: {}, misses: {} }; save(); goHome();
+  };
+  $("quit").onclick = $("home2").onclick = goHome;
+  $("next").onclick = nextQuestion;
+  $("hint").onclick = hint;
+  $("turn").oninput = (e) => { lst = +e.target.value; describe(); dirty = true; };
+
+  // Read-only hook for the browser test.
+  window.starNav = {
+    get round() { return R; }, view, get lst() { return lst; },
+    screenOf(kind, id) { aim(); return at(kind === "star" ? Q.star[id].v : id); },
+  };
+
+  resize(); goHome(); requestAnimationFrame(frame);
+})();
