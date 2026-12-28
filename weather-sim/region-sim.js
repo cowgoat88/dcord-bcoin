@@ -18,7 +18,7 @@
 
   const DEFAULTS = { sun: 100, co2: 1, sea: 0, moist: 100, mount: 1, spin: 1 };
   // Tuned against station records; see tools/region-score.js
-  const TUNE = { tau: 5400, ent: 0.4, auto: 1e-3, crit: 3e-4, critIce: 5e-5, patchy: 1, drying: 0.35, snowFall: 1.2, rainFall: 6, evap: 1, z0land: 0.1, z0tree: 0.6, soil: 0.76, wilt: 0.29, kg: 5, store: 0.7, gust: 1.5, kh: 1, div: 0.06, cloudIR: 90, window: 0.24, damp: 30000, thick: 2.5 };
+  const TUNE = { tau: 5400, ent: 0.4, auto: 1e-3, crit: 3e-4, critIce: 5e-5, patchy: 0.8, drying: 0.08, snowFall: 1.2, rainFall: 6, evap: 1, z0land: 0.1, z0tree: 0.6, soil: 0.76, wilt: 0.29, kg: 5, store: 0.7, gust: 1.5, kh: 1, div: 0.06, cloudIR: 90, window: 0.24, damp: 30000, thick: 2.5 };
 
   // Compiled versions of flow, carry and edge. Every array then lives in the kernel's memory. Null where WebAssembly is not allowed.
   const KERNEL = ['u', 'v', 'X', 'q', 'qc', 'qr', 'p', 'lp', 'pT', 'U', 'V', 'D', 'W', 'phi', 'Tv', 'dps', 'dX', 'du', 'dv', 'dX1', 'du1', 'dv1', 'aU', 'aV', 'aW', 'zs', 'sum', 'phS', 'area', 'dxC', 'dxV', 'fC', 'fV', 'tanC', 'tanV', 'ds', 'ln', 'al', 'sm737', 'sig', 'p0', 'fl', 'm0', 'm1', 'pull', 'rimF', 'e0', 'e1', 'tmp'];
