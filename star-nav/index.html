@@ -67,6 +67,7 @@
   #dots i.now { background: var(--ink); } #dots i.good { background: var(--mint); } #dots i.bad { background: var(--coral); }
   #score { font-variant-numeric: tabular-nums; min-width: 3.2em; text-align: right; }
   #prompt { font-size: clamp(22px, 5.6vw, 30px); margin-top: 12px; text-align: center; text-wrap: balance; }
+  #where { text-align: center; color: var(--dim); font-size: 13px; margin-top: 6px; } #where:empty { display: none; }
   #sub { text-align: center; color: var(--dim); font-size: 15px; margin-top: 4px; min-height: 1.45em; }
   #facing { text-align: center; font-size: 15px; font-variant-numeric: tabular-nums; margin-top: 2px; text-shadow: 0 0 6px #031013, 0 0 3px #031013; }
   #prompt:empty, #sub:empty { display: none; }
@@ -136,7 +137,7 @@
   <div id="top">
     <select id="find" aria-label="Find a constellation or star"></select>
     <div id="bar"><button id="quit">Pause</button><div id="dots" aria-hidden="true"></div><div id="score">0</div></div>
-    <h2 id="prompt" aria-live="polite"></h2><p id="sub" aria-live="polite"></p><p id="facing" hidden></p>
+    <p id="where"></p><h2 id="prompt" aria-live="polite"></h2><p id="sub" aria-live="polite"></p><p id="facing" hidden></p>
   </div>
   <div id="bottom">
     <div id="ask"><div id="choices"></div>

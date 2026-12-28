@@ -13,8 +13,7 @@ network connection is needed.
   hop between stars in order.
 - Eight correct answers open the next level. Nine earn two stars, ten earn three.
 - Figure lines fade and then disappear as a round goes on.
-- Position levels open after "Key stars". Each question is set at a real city's latitude:
-  mark true north (or east, south, west) without a compass, take latitude from Polaris, then
+- Position levels open after "Key stars". Find north: mark true north (or east, south, west) without a compass, take latitude from Polaris, then
   take it from a star due south when cloud hides Polaris. Latitude within 2° counts.
 - Missed targets return more often. Progress is kept in the browser's localStorage.
 - After each constellation answer, a picture of it appears over its stars.
@@ -28,7 +27,9 @@ network connection is needed.
   pick a target from the list, and slide through the year to see the stars and the Sun's
   path change.
 
-Outside the position levels, the sky is computed for 40° N at 10 pm local solar time, so the stars on view fix the date. Every target is at least 20° above the horizon when asked.
+Each round picks one real city and one date and keeps them for all 10 questions, at 10 pm local
+solar time, asking only for targets that are up. In the two latitude levels the latitude is the answer,
+so the date is fixed and each question is a new port 2.5° to 12° from the last. Explore uses 40° N. Every target is at least 20° above the horizon when asked.
 
 ## Files
 

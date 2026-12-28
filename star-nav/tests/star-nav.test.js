@@ -62,17 +62,36 @@ test("rounds are well formed", () => {
   for (const l of L.LEVELS) for (let seed = 1; seed < 40; seed++) {
     const r = Q.buildRound(l, {}, rng(seed * 7919));
     assert.equal(r.length, 10);
-    assert.equal(new Set(r.map((q) => q.id)).size, Math.min(10, l.items.length));
+    assert.equal(new Set(r.map((q) => q.day)).size, 1, "one date per round");
+    if (l.kind !== "polaris" && l.kind !== "south") assert.equal(new Set(r.map((q) => q.place + q.lat + "/" + q.lst)).size, 1, "one sky per round");
     r.forEach((q, i) => {
-      if (i) assert.notEqual(q.id, r[i - 1].id);
+      const sun = S.sunAt(q.day); assert.ok(S.altAz(sun.ra, sun.dec, q.lat, q.lst).alt < -11, "dark");
       if (Q.isFix(q.kind)) return;
-      const m = S.skyMatrix(40, q.lst);
+      if (i) assert.notEqual(q.id, r[i - 1].id);
+      const m = S.skyMatrix(q.lat, q.lst);
       for (const v of Q.mustSee(q.kind, q.id)) assert.ok(S.altAzOf(S.toLocal(m, v)).alt >= 20);
       if (q.mode === "name") {
         assert.equal(new Set(q.choices.map((c) => Q.nameOf(q.kind, c))).size, 4);
         assert.ok(q.choices.includes(q.id));
       }
     });
+  }
+});
+
+test("across rounds every item is asked, in many places and seasons", () => {
+  for (const l of L.LEVELS.filter((x) => !Q.isFix(x.kind))) {
+    const ids = new Set(), sites = new Set(), days = new Set(), r = rng(11);
+    for (let k = 0; k < 200; k++) for (const q of Q.buildRound(l, {}, r)) { ids.add(q.id); sites.add(q.place); days.add(q.day); }
+    assert.equal(ids.size, l.items.length, l.id); assert.ok(sites.size >= 8, l.id + " places " + sites.size); assert.ok(days.size >= 12, l.id + " days " + days.size);
+  }
+});
+
+test("voyages: ports are new, and neither repeats nor leaps", () => {
+  for (const id of ["polaris", "south"]) for (let k = 1; k < 80; k++) {
+    const r = Q.buildRound(L.LEVELS.find((l) => l.id === id), {}, rng(k * 7919));
+    assert.equal(new Set(r.map((q) => q.place)).size, 10);
+    r.forEach((q, i) => { if (i) { const d = Math.abs(q.lat - r[i - 1].lat); assert.ok(d >= 2.5 && d <= 12); assert.ok(!Q.correct(q, r[i - 1].lat)); } });
+    if (id === "south") assert.deepEqual(r.map((q) => S.mod(q.hour - 12, 24)), r.map((q) => S.mod(q.hour - 12, 24)).sort((a, b) => a - b), "the night moves forward");
   }
 });
 

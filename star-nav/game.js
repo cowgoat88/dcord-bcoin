@@ -22,7 +22,7 @@
 
   // ---------- Sky state ----------
   const view = { az: 340, alt: 40, fov: 90 };
-  let lat = Q.LATITUDE; // changes only in the position levels
+  let lat = Q.LATITUDE; // each round sets its own
   let W = 0, H = 0, lst = 160, mode = "home"; // home | round | explore
   let glide = null, dirty = true, marks = [], picked = null;
   let R = null; // current round, plain data
@@ -161,7 +161,7 @@
   let sun = { day: -1 };
   function sunNow() {
     const day = S.dayOf(lst, HOUR);
-    if (day !== sun.day) sun = { day, track: S.sunTrack(day, Q.LATITUDE) };
+    if (day !== sun.day || lat !== sun.lat) sun = { day, lat, track: S.sunTrack(day, lat) };
     return sun;
   }
   function dateText(day) {
@@ -188,7 +188,7 @@
   function drawSight() { // vertical line through the center of the view, for marking a heading
     const q = fix(); if (!q || q.kind !== "north" || !open()) return;
     const foot = S.project(cam, S.localOf(view.az, 0));
-    ctx.strokeStyle = CORAL; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(W / 2, 150); ctx.lineTo(W / 2, Math.min(H, foot[1])); ctx.stroke();
+    ctx.strokeStyle = CORAL; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(W / 2, $("top").offsetHeight - 14); ctx.lineTo(W / 2, Math.min(H, foot[1])); ctx.stroke();
   }
 
   function drawSun() {
@@ -379,6 +379,7 @@
     if (glide) {
       const k = Math.min(1, (now - glide.t0) / glide.ms), e = k * k * (3 - 2 * k);
       for (const p of ["az", "alt", "fov"]) view[p] = glide.from[p] + (glide.to[p] - glide.from[p]) * S.clamp(e, 0, 1);
+      view.az = S.mod(view.az, 360);
       if (k >= 1) glide = null;
       dirty = true;
     }
@@ -521,24 +522,37 @@
   function nextQuestion() {
     R.i++;
     if (R.i >= R.qs.length) return finish();
-    openQuestion(false);
+    openQuestion(false, R.i > 0);
   }
-  function openQuestion(hinted) {
+  function hourText(h) {
+    const n = Math.round(h) % 24;
+    return n === 0 ? "midnight" : `${n % 12 || 12} ${n < 12 ? "am" : "pm"}`;
+  }
+  function whereText(q) { // the latitude levels keep the port secret until the answer
+    if (q.day === undefined) return "";
+    const when = `${dateText(q.day)}, ${hourText(q.hour === undefined ? HOUR : q.hour)}`;
+    return q.kind === "polaris" || q.kind === "south" ? `Port ${R.i + 1}. ${when[0].toUpperCase() + when.slice(1)}` : `${q.place}, ${Math.round(q.lat)}° N, ${when}`;
+  }
+  function openQuestion(hinted, turning) {
     Object.assign(R, { answer: null, hint: hinted, hopped: 0, sight: null, t0: Date.now() });
     keepRound();
     const q = R.qs[R.i];
-    if (Q.isFix(q.kind)) { lat = q.lat; lst = q.lst; glide = null; Object.assign(view, q.view); return showFix(); }
+    lat = q.lat || Q.LATITUDE; lst = q.lst; glide = null;
+    $("where").textContent = whereText(q);
+    if (Q.isFix(q.kind)) { Object.assign(view, q.view); return showFix(); }
     const area = targetArea(q);
-    lst = q.lst; glide = null;
     const h = lookAt(area.mid);
-    Object.assign(view, q.mode === "find"
+    const to = q.mode === "find"
       ? { az: h.az + q.turn / Math.max(0.35, Math.cos(h.alt * S.D)), alt: S.clamp(h.alt + q.tilt, 15, 80), fov: 95 }
-      : { az: h.az, alt: S.clamp(h.alt, 12, 84), fov: q.mode === "hop" ? fitFov(area.radius) : S.clamp(fitFov(area.radius), 80, 115) });
+      : { az: h.az, alt: S.clamp(h.alt, 12, 84), fov: q.mode === "hop" ? fitFov(area.radius) : S.clamp(fitFov(area.radius), 80, 115) };
+    // The sky is the same all round, so turn to the next question instead of jumping to it.
+    if (turning) glideView(to.az, to.alt, to.fov); else Object.assign(view, to);
     showQuestion();
   }
 
   // ---- Position questions
   const HEADING = { 0: "north", 90: "east", 180: "south", 270: "west" };
+  const TURN = { 90: "East is 90° to its right.", 180: "South is directly opposite.", 270: "West is 90° to its left." };
   const deg1 = (x) => x.toFixed(1) + "°";
   const signed = (dec) => `${dec < 0 ? "−" : "+"} ${Math.abs(dec).toFixed(1)}`;
   function showFix() {
@@ -546,7 +560,7 @@
     marks = [];
     $("prompt").textContent = north ? `Mark true ${HEADING[q.target]}` : q.kind === "south" ? `${q.id} is due south. What is your latitude?` : "What is your latitude?";
     $("sub").textContent = north
-      ? [`Polaris stands over true north. Put the line on it. Within ${q.tol}° counts.`, `Horizon ticks are 10° apart. Within ${q.tol}° counts.`, `Cloud hides Polaris. Use the Dipper's pointers or Cassiopeia. Within ${q.tol}° counts.`][q.stage]
+      ? [q.target ? `Polaris stands over true north. ${TURN[q.target]}` : "Polaris stands over true north. Put the line on it.", "Horizon ticks are 10° apart.", "Cloud hides Polaris. Use the Dipper's pointers or Cassiopeia."][q.stage] + ` Within ${q.tol}° counts.`
       : q.kind === "polaris"
         ? ["Tap Polaris to measure it. Latitude is 90° minus its zenith angle.", "Tap Polaris to measure its zenith angle.", "Find Polaris and measure it."][q.stage]
         : `Almanac: its declination is ${deg1(Math.abs(dec))} ${dec < 0 ? "south" : "north"}.` + (q.stage ? "" : ` Latitude is its zenith angle ${signed(dec)}°.`);
@@ -579,7 +593,7 @@
     }
   }
   function working(q) {
-    if (q.kind === "north") return q.stage === 2 ? "Merak and Dubhe point to Polaris. From Cassiopeia, the open side of the W faces it."
+    if (q.kind === "north") return q.stage === 2 ? `Merak and Dubhe point to Polaris. From Cassiopeia, the open side of the W faces it. ${TURN[q.target] || ""}`.trim()
       : q.target ? `Face Polaris, then turn ${q.target === 270 ? "90° left" : q.target === 90 ? "90° right" : "right around, 180°"}.` : "The point on the horizon straight below Polaris is true north.";
     const za = Q.zenithAngle(q, Q.sighted(q));
     if (q.kind === "polaris") {
@@ -620,8 +634,6 @@
       : q.mode === "name" ? (q.kind === "con" ? "Which constellation is marked?" : "Which star is circled?")
       : q.stage === 2 ? Q.hop[q.id].clue : `Tap ${path.slice(0, -1).join(", ")}, then ${path[path.length - 1]}`;
     $("sub").textContent = q.mode === "hop" ? `${path.length} stars, in order` : q.mode === "find" ? "Drag to look around" : "";
-    const when = `10 pm, ${dateText(sunNow().day)}`;
-    $("sub").textContent = [when, $("sub").textContent].filter(Boolean).join(". ");
     $("choices").replaceChildren(...(q.choices || []).map((c) => {
       const b = document.createElement("button"); b.textContent = Q.nameOf(q.kind, c); b.dataset.id = c;
       b.onclick = () => answer(c); return b;

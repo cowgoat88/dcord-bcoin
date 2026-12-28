@@ -75,31 +75,79 @@
   // stage 0: figure lines shown. 1: faint lines. 2: stars only.
   const stageOf = (i) => (i < 4 ? 0 : i < 7 ? 1 : 2);
 
-  // ---- Position levels. The place, and so the latitude, changes with every question.
+  // ---- One sky per round: a place and a date, at 10 pm, dark, with enough targets well up.
+  const HOUR = 22;
+  const places = Object.keys(L.PLACES);
+  const pick = (a, rnd) => a[Math.floor(rnd() * a.length)];
+  const dark = (lat, day, hour) => { const s = Sky.sunAt(day); return Sky.altAz(s.ra, s.dec, lat, Sky.lstOn(day, hour)).alt < -12; };
+  const upAt = (level, sky) => {
+    const m = Sky.skyMatrix(sky.lat, sky.lst);
+    return level.items.filter((id) => mustSee(level.kind, id).every((v) => Sky.altAzOf(Sky.toLocal(m, v)).alt >= MIN_ALT));
+  };
+  const known = {};
+  // Every usable sky for a level. "Enough" is 70% of what the hardest item to pair can be seen with,
+  // so every item still has skies of its own.
+  function skies(level) {
+    if (known[level.id]) return known[level.id];
+    const all = [];
+    for (const place of places) for (let day = 0; day < 365; day += 5) {
+      const lat = L.PLACES[place], sky = { place, lat, day, lst: Sky.lstOn(day, HOUR) };
+      if (dark(lat, day, HOUR)) all.push({ ...sky, up: upAt(level, sky) });
+    }
+    const most = level.items.map((id) => Math.max(...all.map((s) => (s.up.includes(id) ? s.up.length : 0))));
+    const enough = Math.min(ROUND, Math.ceil(0.7 * Math.min(...most)));
+    return (known[level.id] = all.filter((s) => s.up.length >= enough));
+  }
+  function chooseSky(level, misses, rnd) { // built around one item, so seasonal and missed ones get their turn
+    const focus = sequence(level.items, misses, 1, rnd)[0];
+    return pick(skies(level).filter((s) => s.up.includes(focus)), rnd);
+  }
+
+  // ---- Position levels
   const CLOUD = 16; // degrees; hides the pole but never the Dipper's pointers or Cassiopeia
   const covered = (q, v) => !!q.cloud && Sky.angle(v, Sky.eqVec(q.cloud[0], q.cloud[1])) < CLOUD;
   function guidesUp(lat, lst) { // can north be found without Polaris?
     const m = Sky.skyMatrix(lat, lst), alt = (v) => Sky.altAzOf(Sky.toLocal(m, v)).alt;
     return Math.min(alt(star.Dubhe.v), alt(star.Merak.v)) > 12 || alt(con.Cas.mid) > 20;
   }
-  function fixQuestion(kind, id, stage, rnd) {
-    const between = (a, b) => (rnd() < 0.5 ? -1 : 1) * (a + rnd() * (b - a));
-    const q = { kind, mode: kind, id, stage, place: id };
-    if (kind === "south") {
-      const all = Object.keys(L.PLACES), dec = star[id].dec;
-      const ok = all.filter((p) => { const za = L.PLACES[p] - dec; return za > 8 && za < 72; });
-      q.place = ok[Math.floor(rnd() * ok.length)];
+  const between = (a, b, rnd) => (rnd() < 0.5 ? -1 : 1) * (a + rnd() * (b - a));
+  // Find north: one sky, so after north the other headings are asked too.
+  function northRound(rnd) {
+    let sky;
+    do { const place = pick(places, rnd), day = Math.floor(rnd() * 365); sky = { place, lat: L.PLACES[place], day, lst: Sky.lstOn(day, HOUR) }; }
+    while (!dark(sky.lat, sky.day, HOUR) || !guidesUp(sky.lat, sky.lst));
+    const a = shuffle([90, 180, 270], rnd), b = shuffle([90, 180, 270], rnd), cloud = [rnd() * 360, 82 + rnd() * 8];
+    return [0, a[0], 0, a[1], a[2], 0, a[0], 0, b[0], b[1]].map((target, i) => {
+      const stage = stageOf(i), q = { kind: "north", mode: "north", id: sky.place, ...sky, stage, target, tol: stage || target ? 10 : 5 };
+      if (stage === 2) q.cloud = cloud;
+      q.view = { az: Sky.mod(target + between(70, 180, rnd), 360), alt: 20, fov: 95 };
+      return q;
+    });
+  }
+  // Latitude levels: latitude is the answer, so it has to change. The date does not, and each leg of
+  // the voyage is long enough that the last answer is wrong and short enough that the sky stays familiar.
+  const LEG = [2.5, 12];
+  function voyage(kind, rnd) {
+    for (;;) {
+      const day = Math.floor(rnd() * 365), qs = [];
+      const hourOf = (id) => Sky.mod((star[id].ra - Sky.sunAt(day).ra) / 15 + 12, 24);
+      const late = (h) => Sky.mod(h - 12, 24);
+      const evening = kind === "south" && shuffle(L.SOUTHERN.filter((id) => dark(45, day, hourOf(id))), rnd).slice(0, 3).sort((x, y) => late(hourOf(x)) - late(hourOf(y)));
+      if (evening && evening.length < 3) continue;
+      while (qs.length < ROUND) {
+        const i = qs.length, id = evening ? evening[stageOf(i)] : "Polaris", hour = evening ? hourOf(id) : HOUR, last = i && qs[i - 1].lat;
+        const ports = places.filter((p) => {
+          const lat = L.PLACES[p], leg = Math.abs(lat - last), za = lat - star[id].dec;
+          return !qs.some((q) => q.place === p) && (!i || (leg >= LEG[0] && leg <= LEG[1])) && dark(lat, day, hour) && (!evening || (za > 8 && za < 72));
+        });
+        if (!ports.length) break;
+        const place = pick(ports, rnd), q = { kind, mode: kind, id: evening ? id : place, stage: stageOf(i), place, lat: L.PLACES[place], day, hour, lst: Sky.lstOn(day, hour) };
+        if (evening) q.cloud = [0, 90];
+        q.view = { az: Sky.mod(evening ? 180 + between(12, 35, rnd) : between(25, 80, rnd), 360), alt: 38, fov: 95 };
+        qs.push(q);
+      }
+      if (qs.length === ROUND) return qs;
     }
-    q.lat = L.PLACES[q.place];
-    if (kind === "north") {
-      q.target = stage === 1 ? [0, 90, 180, 270][Math.floor(rnd() * 4)] : 0;
-      q.tol = stage === 0 ? 5 : 10;
-      if (stage === 2) q.cloud = [rnd() * 360, 82 + rnd() * 8];
-    }
-    if (kind === "south") q.cloud = [0, 90];
-    do q.lst = kind === "south" ? Sky.mod(star[id].ra, 360) : Math.floor(rnd() * 360); while (kind === "north" && !guidesUp(q.lat, q.lst));
-    q.view = { az: Sky.mod(kind === "north" ? between(70, 180) : kind === "polaris" ? between(25, 80) : 180 + between(12, 35), 360), alt: kind === "north" ? 20 : 38, fov: 95 };
-    return q;
   }
   // How far off an answer is, in degrees, and whether that is close enough.
   const LAT_TOL = 2;
@@ -112,11 +160,13 @@
   const isOpen = (i, best) => i === 0 || (best[L.LEVELS[i].after || L.LEVELS[i - 1].id] || 0) >= PASS;
 
   function buildRound(level, misses = {}, rnd = Math.random) {
-    return sequence(level.items, misses, ROUND, rnd).map((id, i) => {
-      if (isFix(level.kind)) return fixQuestion(level.kind, id, stageOf(i), rnd);
-      const stage = stageOf(i), times = goodTimes(level.kind, id);
+    if (level.kind === "north") return northRound(rnd);
+    if (isFix(level.kind)) return voyage(level.kind, rnd);
+    const { place, lat, day, lst, up } = chooseSky(level, misses, rnd);
+    return sequence(up, misses, ROUND, rnd).map((id, i) => {
+      const stage = stageOf(i);
       const mode = level.kind === "hop" ? "hop" : rnd() < 0.5 ? "find" : "name";
-      const q = { kind: level.kind, mode, id, stage, lst: times[Math.floor(rnd() * times.length)],
+      const q = { kind: level.kind, mode, id, stage, place, lat, day, lst,
         turn: (rnd() < 0.5 ? -1 : 1) * [8, 28, 60][stage] * (0.5 + rnd() / 2), tilt: rnd() * 16 - 8 };
       if (mode === "name") q.choices = choices(level.kind, id, rnd);
       return q;
@@ -132,7 +182,7 @@
   const starsFor = (right) => (right >= ROUND ? 3 : right > PASS ? 2 : right >= PASS ? 1 : 0);
 
   const api = { LATITUDE, MIN_ALT, ROUND, PASS, star, con, hop, mustSee, goodTimes, nameOf, choices,
-    sequence, stageOf, buildRound, points, starsFor,
+    sequence, stageOf, buildRound, points, starsFor, skies,
     isFix, covered, CLOUD, guidesUp, miss, correct, sighted, zenithAngle, opens, isOpen };
   if (node) module.exports = api;
   else root.Quiz = api;

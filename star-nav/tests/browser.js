@@ -10,7 +10,7 @@ const L = require("../levels.js"), Q = require("../quiz.js");
   for (const [size, opt] of Object.entries({
     phone: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
     desktop: { viewport: { width: 1280, height: 800 } },
-  })) for (const part of (process.env.PART || "stars position").split(" ")) jobs[`${size}-${part}`] = [opt, part];
+  })) for (const part of (process.env.PART || "easy stars position").split(" ")) jobs[`${size}-${part}`] = [opt, part];
   await Promise.all(Object.entries(jobs).map(async ([name, [opt, part]]) => {
     const page = await (await b.newContext(opt)).newPage(), errors = [];
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -37,14 +37,24 @@ const L = require("../levels.js"), Q = require("../quiz.js");
       throw new Error("could not bring into view: " + id);
     }
     async function play(level, wrongAt = []) {
-      const seen = {};
+      const seen = {}; let first;
       for (let i = 0; i < 10; i++) {
         const q = await page.evaluate(() => { const r = starNav.round; return r.qs[r.i]; });
         const tag = `L${level + 1}-${q.mode}-${q.stage}`;
+        if (i && !["north", "polaris", "south"].includes(q.kind)) { // the view turns to the next target
+          for (let k = 0; k < 7; k++) {
+            await page.waitForTimeout(100);
+            if (q.kind === "con") assert.match(await page.textContent("#facing"), /^Azimuth \d{3}° [NESW]{1,2}, zenith angle \d+°$/);
+          }
+        }
         assert.equal(await page.isVisible("#facing"), ["con", "south"].includes(q.kind), "readout only where it belongs");
         if (!seen[tag]) { seen[tag] = 1; await page.waitForTimeout(60); await shot(tag); }
         if (i === 1 && q.mode !== "hop") { await page.click("#hint"); await page.waitForTimeout(750); await shot(`L${level + 1}-hint-${q.mode}`); }
         const wrong = wrongAt.includes(i);
+        const now = await page.evaluate(() => ({ where: document.querySelector("#where").textContent, lst: starNav.lst }));
+        if (!i) first = now;
+        if (!["polaris", "south"].includes(q.kind)) assert.deepEqual(now, first, "same place, date and sky all round");
+        else assert.ok(!now.where.includes(q.place), "the port stays secret");
         if (q.mode === "north") {
           const az = (q.target + (wrong ? 40 : 1)) % 360;
           for (let k = 0; k < 60; k++) { // turn with the arrow keys, as a player without touch would
@@ -71,7 +81,7 @@ const L = require("../levels.js"), Q = require("../quiz.js");
         } else if (q.kind === "star") {
           await tapSky("star", wrong ? (q.id === "Polaris" ? "Kochab" : "Polaris") : q.id);
         } else {
-          const c = Q.con[wrong ? (q.id === "UMi" ? "Cas" : "UMi") : q.id];
+          const c = Q.con[wrong ? (q.id === "UMi" ? "Dra" : "UMi") : q.id];
           await tapSky("vec", c.pts.reduce((a, v) => (v[2] > a[2] ? v : a)));
         }
         const r = await page.evaluate(() => starNav.round.results);
@@ -139,16 +149,22 @@ const L = require("../levels.js"), Q = require("../quiz.js");
       await navigation();
       assert.deepEqual(errors, []); console.log("ok " + name); return;
     }
+    if (part === "easy") {
     await page.click("#resume"); await play(0, [2, 5, 8]);
     assert.match(await page.textContent("#doneTitle"), /7 of 10/);
     await page.click("#home2");
     assert.equal(await enabled(), 1, "7 of 10 must not unlock");
-    for (let i = 0; i < 7; i++) {
+    } else {
+      await page.evaluate(() => localStorage.setItem("starNavProgress", JSON.stringify({ best: { signposts: 8, pole: 8, winter: 8 }, misses: {} })));
+      await page.reload();
+    }
+    for (let i = part === "easy" ? 0 : 3; i < (part === "easy" ? 3 : 7); i++) {
       await start(i); await play(i, i === 5 ? [3] : []);
       await page.click("#home2");
     }
     await page.reload();
-    assert.equal(await enabled(), 8, "progress survives reload");
+    assert.equal(await enabled(), part === "easy" ? 4 : 8, "progress survives reload");
+    if (part === "easy") { assert.deepEqual(errors, []); console.log("ok " + name); return; }
     await page.waitForTimeout(200); await shot("home-complete");
 
     await page.click('[data-go="explore"]'); await page.waitForTimeout(150);

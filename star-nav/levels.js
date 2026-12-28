@@ -118,12 +118,12 @@
 
   // Shown before a level starts.
   const HOW = {
-    con: "Find a named constellation, or name a marked one. The figure lines fade and then vanish as the round goes on.",
-    star: "Find a named star, or name a circled one. The figure lines fade and then vanish as the round goes on.",
-    hop: "Tap stars in order along a route that leads from an easy one to a useful one.",
-    north: "Turn the view until the line stands on true north, then mark it. Polaris stands almost exactly over true north.",
-    polaris: "Measure the zenith angle of Polaris: how far it is from straight overhead. Your latitude is 90° minus that angle.",
-    south: "Measure the zenith angle of a star that is due south. Your latitude is that angle plus the star's declination, or minus it if the declination is south.",
+    con: "Find a named constellation, or name a marked one. The figure lines fade and then vanish as the round goes on. The whole round stays at one place and date.",
+    star: "Find a named star, or name a circled one. The figure lines fade and then vanish as the round goes on. The whole round stays at one place and date.",
+    hop: "Tap stars in order along a route that leads from an easy one to a useful one. The whole round stays at one place and date.",
+    north: "Turn the view until the line stands on true north, then mark it. Polaris stands almost exactly over true north. The whole round stays at one place and date.",
+    polaris: "Measure the zenith angle of Polaris: how far it is from straight overhead. Your latitude is 90° minus that angle. The round is a voyage on one date, so only the latitude changes.",
+    south: "Measure the zenith angle of a star that is due south. Your latitude is that angle plus the star's declination, or minus it if the declination is south. The round is a voyage on one date.",
   };
 
   const api = { HOW, CONSTELLATIONS, STARS, TOO_FAR_SOUTH, HOPS, PLACES, SOUTHERN, LEVELS };
