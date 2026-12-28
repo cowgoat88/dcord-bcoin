@@ -2,7 +2,7 @@
 
 A star identification game for the northern sky, building toward celestial
 navigation. Open `index.html` in any browser. No build step, server or
-network connection is needed.
+network connection is needed. Also hosted at https://cowgoat88.github.io/dcord-bcoin/star-nav/
 
 ## Play
 
