@@ -18,7 +18,7 @@
 
   const DEFAULTS = { sun: 100, co2: 1, sea: 0, moist: 100, mount: 1, spin: 1 };
   // Tuned against station records; see tools/region-score.js
-  const TUNE = { tau: 5400, ent: 0.4, auto: 1e-3, crit: 3e-4, critIce: 5e-5, snowFall: 1.2, rainFall: 6, evap: 1, z0land: 0.1, z0tree: 0.6, soil: 0.76, wilt: 0.29, kg: 5, store: 0.7, gust: 1.5, kh: 1, div: 0.06, cloudIR: 90, window: 0.24, damp: 30000, thick: 2.5 };
+  const TUNE = { tau: 5400, ent: 0.4, auto: 1e-3, crit: 3e-4, critIce: 5e-5, patchy: 1, drying: 0.35, snowFall: 1.2, rainFall: 6, evap: 1, z0land: 0.1, z0tree: 0.6, soil: 0.76, wilt: 0.29, kg: 5, store: 0.7, gust: 1.5, kh: 1, div: 0.06, cloudIR: 90, window: 0.24, damp: 30000, thick: 2.5 };
 
   // Compiled versions of flow, carry and edge. Every array then lives in the kernel's memory. Null where WebAssembly is not allowed.
   const KERNEL = ['u', 'v', 'X', 'q', 'qc', 'qr', 'p', 'lp', 'pT', 'U', 'V', 'D', 'W', 'phi', 'Tv', 'dps', 'dX', 'du', 'dv', 'dX1', 'du1', 'dv1', 'aU', 'aV', 'aW', 'zs', 'sum', 'phS', 'area', 'dxC', 'dxV', 'fC', 'fV', 'tanC', 'tanV', 'ds', 'ln', 'al', 'sm737', 'sig', 'p0', 'fl', 'm0', 'm1', 'pull', 'rimF', 'e0', 'e1', 'tmp'];
@@ -284,12 +284,12 @@
 
         // Cloud, rain and snow on the grid
         for (let k = 0; k < L; k++) {
-          const cold = clamp((268 - t[k]) / 15, 0, 1), Ls = LV + LF * cold; let qs = qsat(t[k], P[k]) * (1 - 0.0 * cold), x = (w[k] - qs) / (1 + Ls * LV * qs / (CP * 461.5 * t[k] * t[k])); if (x > 0) { w[k] -= x; t[k] += Ls / CP * x; c0[k] += x; }
+          const cold = clamp((268 - t[k]) / 15, 0, 1), Ls = LV + LF * cold, qs = qsat(t[k], P[k]), half = max(1e-9, (1 - TU.patchy) * qs), over = w[k] + c0[k] - qs, want = over > half ? over : over > -half ? (over + half) ** 2 / (4 * half) : 0, x = max(-c0[k], (want - c0[k]) / (1 + Ls * LV * qs / (CP * 461.5 * t[k] * t[k]))); w[k] -= x; t[k] += Ls / CP * x; c0[k] += x; // damp and dry patches share a cell, so cloud begins before the whole cell is saturated
           const crit = TU.crit * (1 - cold) + TU.critIce * cold; let a = max(0, c0[k] - crit) * (1 - exp(-TU.auto * (1 + 2 * cold) * dt)); a += (c0[k] - a) * (1 - exp(-2.2 * max(0, r0[k]) ** 0.875 * dt)); c0[k] -= a; r0[k] += a;
         }
         let fl = 0; for (let k = 0; k < L; k++) { // falling: snow slowly, rain fast
           const dm = ds[k] * M, icy = clamp((274 - t[k]) / 2, 0, 1), vt = (TU.snowFall * icy + TU.rainFall * (1 - icy)) * min(1.6, sqrt(1e5 / P[k])), cr = vt * dt / dz[k]; const all = r0[k] + fl / dm; r0[k] = all / (1 + cr); fl = (all - r0[k]) * dm;
-          const qs = qsat(t[k], P[k]); if (w[k] < qs && r0[k] + fl > 1e-9) { const g = min(r0[k] * dm + fl, 0.5 * (qs - w[k]) / (1 + LV * LV * qs / (CP * 461.5 * t[k] * t[k])) * dm, dt * dm * 2.2e-3 * (1 - w[k] / qs) * sqrt(max(0, all) / (1 + cr)) * 0.35), z = min(g, r0[k] * dm); r0[k] -= z / dm; fl -= g - z; w[k] += g / dm; t[k] -= LV / CP * g / dm; }
+          const qs = qsat(t[k], P[k]); if (w[k] < qs && r0[k] + fl > 1e-9) { const g = min(r0[k] * dm + fl, 0.5 * (qs - w[k]) / (1 + LV * LV * qs / (CP * 461.5 * t[k] * t[k])) * dm, dt * dm * 2.2e-3 * (1 - w[k] / qs) * sqrt(max(0, all) / (1 + cr)) * TU.drying), z = min(g, r0[k] * dm); r0[k] -= z / dm; fl -= g - z; w[k] += g / dm; t[k] -= LV / CP * g / dm; }
           if (icy < 1 && fl > 0 && k && t[k] > 273.15) { const was = clamp((274 - t[k - 1]) / 2, 0, 1); if (was > icy) t[k] -= min(t[k] - 273.15, LF / CP * fl * (was - icy) / dm); }
         }
         rain += fl; { const icy = clamp((274.2 - t[b]) / 2, 0, 1); snowed = rain * icy; if (!sea) { snow[c] += snowed; soil[c] = min(1, soil[c] + (rain - snowed) / 150); } }
