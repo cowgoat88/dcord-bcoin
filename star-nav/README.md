@@ -16,7 +16,8 @@ network connection is needed. Also hosted at https://cowgoat88.github.io/dcord-b
 - Figure lines fade and then disappear as a round goes on.
 - Position levels open after "Key stars". Find north: mark true north (or east, south, west) without a compass, take latitude from Polaris, then
   take it from a star due south when cloud hides Polaris. Latitude within 2° counts.
-- A speaker button beside a name plays how to say it and shows a respelling. Nothing plays by itself.
+- The speaker icon on the answer box, and in Explore, plays how to say the name and shows a respelling.
+  Nothing plays by itself.
 - Missed targets return more often. Progress is kept in the browser's localStorage.
 - After each constellation answer, a picture of it appears over its stars.
 - Constellation levels and Explore show orientation aids: an azimuth scale on the horizon

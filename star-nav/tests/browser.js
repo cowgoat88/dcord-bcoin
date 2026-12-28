@@ -52,8 +52,6 @@ const L = require("../levels.js"), Q = require("../quiz.js");
         if (!seen[tag]) { seen[tag] = 1; await page.waitForTimeout(60); await shot(tag); }
         if (i === 1 && q.mode !== "hop") { await page.click("#hint"); await page.waitForTimeout(750); await shot(`L${level + 1}-hint-${q.mode}`); }
         const wrong = wrongAt.includes(i);
-        const said = await page.locator("#hearAsk button").count(), named = q.mode === "find" || q.kind === "south";
-        assert.equal(said, named ? 1 : 0, "sound only for a name already shown");
         const now = await page.evaluate(() => ({ where: document.querySelector("#where").textContent, lst: starNav.lst }));
         if (!i) first = now;
         if (!["polaris", "south"].includes(q.kind)) assert.deepEqual(now, first, "same place, date and sky all round");
@@ -89,7 +87,12 @@ const L = require("../levels.js"), Q = require("../quiz.js");
         }
         const r = await page.evaluate(() => starNav.round.results);
         assert.equal(r.length, i + 1, `${name} ${tag} ${q.id} not answered`);
-        assert.equal((await page.locator("#hearNote button").count()) > 0, q.kind !== "north");
+        assert.equal(await page.isVisible("#hearNote"), q.kind !== "north");
+        assert.equal(await page.textContent("#saidNote"), "", "spelling waits for the icon");
+        if (i === 0 && q.kind !== "north") {
+          await page.click("#hearNote"); assert.ok(await page.textContent("#saidNote")); await shot(`L${level + 1}-said`);
+          if (q.kind === "hop") { await page.waitForFunction(() => !document.querySelector(".hear.on"), null, { timeout: 8000 }); assert.doesNotMatch(await page.textContent("#saidNote"), /no sound/); }
+        }
         assert.equal(r[i], !wrong, `${name} ${tag} ${q.id}`);
         if (i < 2 || wrong) { await page.waitForTimeout(750); await shot(`L${level + 1}-answer${i}`); }
         await page.click("#next");
@@ -142,7 +145,7 @@ const L = require("../levels.js"), Q = require("../quiz.js");
         assert.ok(await page.evaluate((k) => { const v = k === "Vega" ? Quiz.star.Vega.v : Quiz.con[k].mid; return Sky.altAzOf(Sky.toLocal(Sky.skyMatrix(40, starNav.lst), v)).alt; }, id) > 14, id + " is up");
       }
       assert.deepEqual(clips, [], "nothing plays or loads by itself");
-      await page.click("#hearInfo button"); await page.waitForTimeout(500);
+      assert.equal(await page.textContent("#saidInfo"), ""); await page.click("#hearInfo"); await page.waitForTimeout(500);
       assert.deepEqual([...new Set(clips)], ["vega.mp3"]); assert.ok(await page.evaluate(() => played.length === 1 && played[0] > 0.3 && played[0] < 3), "the clip plays");
       await page.waitForTimeout(1200); assert.equal(await page.locator(".hear .on").count(), 0, "button resets when it ends");
       await page.click('[data-go="progress"]'); await page.click("#reset"); await page.click("#sheetNo");

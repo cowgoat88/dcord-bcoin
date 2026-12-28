@@ -79,11 +79,11 @@
   #score { font-variant-numeric: tabular-nums; min-width: 3.2em; text-align: right; }
   #prompt { font-size: clamp(22px, 5.6vw, 30px); margin-top: 12px; text-align: center; text-wrap: balance; }
   #where { text-align: center; color: var(--dim); font-size: 13px; margin-top: 6px; } #where:empty { display: none; }
-  .hear { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; } .hear:empty { display: none; }
-  #hearAsk { justify-content: center; margin: 4px 0 0; }
-  .hear button { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; font-size: 15px; pointer-events: auto; }
-  .hear svg { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
-  .hear .on { color: var(--mint); }
+  .named { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: center; }
+  .hear { width: 44px; padding: 0; display: grid; place-items: center; }
+  .hear svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+  .hear.on { color: var(--mint); }
+  .said { color: var(--mint); font-size: 15px; } .said:empty { display: none; }
   #sub { text-align: center; color: var(--dim); font-size: 15px; margin-top: 4px; min-height: 1.45em; }
   #facing { text-align: center; font-size: 15px; font-variant-numeric: tabular-nums; margin-top: 2px; text-shadow: 0 0 6px #031013, 0 0 3px #031013; }
   #prompt:empty, #sub:empty { display: none; }
@@ -153,7 +153,7 @@
   <div id="top">
     <select id="find" aria-label="Find a constellation or star"></select>
     <div id="bar"><button id="quit">Pause</button><div id="dots" aria-hidden="true"></div><div id="score">0</div></div>
-    <p id="where"></p><h2 id="prompt" aria-live="polite"></h2><div id="hearAsk" class="hear"></div><p id="sub" aria-live="polite"></p><p id="facing" hidden></p>
+    <p id="where"></p><h2 id="prompt" aria-live="polite"></h2><p id="sub" aria-live="polite"></p><p id="facing" hidden></p>
   </div>
   <div id="bottom">
     <div id="ask"><div id="choices"></div>
@@ -161,8 +161,8 @@
       <div id="dial" class="sheet" hidden><label for="lat">Latitude <output id="latOut" for="lat"></output></label>
         <div><button id="less" aria-label="One degree less">−</button><input id="lat" type="range" min="0" max="90" step="1"><button id="more" aria-label="One degree more">+</button></div>
         <button id="submit" class="main">Submit latitude</button></div><button id="hint">Hint, −40 points</button></div>
-    <div id="feedback" class="sheet" aria-live="polite"><h3 id="verdict"></h3><div id="hearNote" class="hear"></div><p id="note"></p><button id="next" class="main">Next</button></div>
-    <div id="info" class="sheet"><h2 id="infoName"></h2><div id="hearInfo" class="hear"></div><p id="infoText"></p>
+    <div id="feedback" class="sheet" aria-live="polite"><div class="named"><h3 id="verdict"></h3><button id="hearNote" class="hear" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/></svg></button></div><p id="saidNote" class="said"></p><p id="note"></p><button id="next" class="main">Next</button></div>
+    <div id="info" class="sheet"><div class="named"><h2 id="infoName"></h2><button id="hearInfo" class="hear" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/></svg></button></div><p id="saidInfo" class="said"></p><p id="infoText"></p>
       <label id="turnRow"><span>Time of year: <b id="date"></b></span><input id="turn" type="range" min="0" max="364" step="1"></label></div>
   </div>
 </div>
