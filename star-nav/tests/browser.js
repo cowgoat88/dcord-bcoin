@@ -10,7 +10,7 @@ const L = require("../levels.js"), Q = require("../quiz.js");
   for (const [size, opt] of Object.entries({
     phone: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
     desktop: { viewport: { width: 1280, height: 800 } },
-  })) for (const part of ["stars", "position"]) jobs[`${size}-${part}`] = [opt, part];
+  })) for (const part of (process.env.PART || "stars position").split(" ")) jobs[`${size}-${part}`] = [opt, part];
   await Promise.all(Object.entries(jobs).map(async ([name, [opt, part]]) => {
     const page = await (await b.newContext(opt)).newPage(), errors = [];
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
@@ -18,14 +18,17 @@ const L = require("../levels.js"), Q = require("../quiz.js");
     const shot = (s) => out && page.screenshot({ path: path.join(out, `${name}-${s}.png`) });
     const tap = (x, y) => (opt.hasTouch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
     await page.goto(url); await page.waitForTimeout(300); await shot("home");
-    assert.equal(await page.locator("#levelList button:enabled").count(), 1);
+    assert.equal(await page.locator('#levelList [data-open="1"]').count(), 1);
 
     // Taps a sky direction as a player would, dragging it into the clear area first.
     async function tapSky(kind, id) {
       for (let i = 0; i < 12; i++) {
         const p = await page.evaluate(([k, x]) => starNav.screenOf(k, x), [kind, id]);
-        const { width: w, height: h } = opt.viewport, cx = w / 2, cy = h * 0.5;
-        if (p && Math.abs(p[0] - cx) < w * 0.4 && Math.abs(p[1] - cy) < h * 0.2) return tap(p[0], p[1]);
+        const { width: w, height: h } = opt.viewport, cx = w / 2, cy = h * 0.48;
+        if (p && Math.abs(p[0] - cx) < w * 0.33 && Math.abs(p[1] - cy) < h * 0.17) {
+          assert.equal(await page.evaluate(([x, y]) => document.elementFromPoint(x, y).id, p), "sky", id + " is covered");
+          return tap(p[0], p[1]);
+        }
         const dx = p ? Math.max(-w * 0.35, Math.min(w * 0.35, cx - p[0])) : w * 0.3;
         const dy = p ? Math.max(-h * 0.15, Math.min(h * 0.15, cy - p[1])) : 0;
         await page.mouse.move(cx - dx / 2, cy - dy / 2); await page.mouse.down();
@@ -80,29 +83,75 @@ const L = require("../levels.js"), Q = require("../quiz.js");
       await shot(`L${level + 1}-done`);
     }
 
-    const enabled = () => page.locator("#levelList button:enabled").count();
+    async function navigation() {
+      const top = () => page.evaluate(() => document.querySelector("#home").scrollTop);
+      await page.click('[data-go="levels"]');
+      if (opt.hasTouch) { // real finger swipes, starting on the title, a level and a locked level
+        const cdp = await page.context().newCDPSession(page);
+        for (const y of [150, 420, 700]) {
+          await page.evaluate(() => document.querySelector("#home").scrollTo(0, 0));
+          const touch = (type, dy) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x: 150, y: y - dy }] });
+          await touch("touchStart", 0);
+          for (let k = 1; k <= 10; k++) { await touch("touchMove", 14 * k); await page.waitForTimeout(16); }
+          await touch("touchEnd"); await page.waitForTimeout(150);
+          assert.ok((await top()) > 80, "swipe from y=" + y + " must scroll the page");
+        }
+      } else { await page.mouse.move(200, 500); await page.mouse.wheel(0, 300); await page.waitForTimeout(200); assert.ok((await top()) > 80, "wheel scrolls"); }
+      await page.evaluate(() => document.querySelector("#home").scrollTo(0, 9999)); await page.waitForTimeout(80); await shot("nav-levels-end");
+      const last = await page.locator("#levelList li").last().boundingBox(), bar = await page.locator("#tabs").boundingBox();
+      assert.ok(last.y + last.height <= bar.y, "last level clears the tab bar");
+      const was = await top();
+      await page.click('[data-go="progress"]'); await shot("nav-progress");
+      await page.goBack(); assert.ok(await page.isVisible("#levelList")); assert.equal(await top(), was, "scroll position is kept");
+
+      await page.click('#levelList [data-open="0"]'); await shot("nav-locked");
+      assert.match(await page.textContent("#sheetText"), /Locked/); await page.click("#sheetNo");
+      await page.click('#levelList [data-level="7"]'); await shot("nav-sheet"); await page.click("#sheetYes");
+      await page.click("#mark"); await page.click("#next");
+      const before = await page.evaluate(() => JSON.stringify([starNav.round.qs, starNav.round.i, starNav.round.score]));
+      await page.goBack(); assert.ok(await page.isVisible("#resume"), "back leaves the round"); await page.waitForTimeout(80);
+      await page.evaluate(() => document.querySelector("#home").scrollTo(0, 0)); await shot("nav-resume");
+      await page.reload(); assert.match(await page.textContent("#resume"), /Resume Find north.*Question 2 of 10/s);
+      await page.click("#resume");
+      assert.equal(await page.evaluate(() => JSON.stringify([starNav.round.qs, starNav.round.i, starNav.round.score])), before, "same round after reload");
+      const az = await page.evaluate(() => starNav.view.az); await page.click("#right");
+      assert.ok(Math.abs(await page.evaluate((a) => Sky.turnTo(a, starNav.view.az), az) - 1) < 1e-6, "nudge turns 1 degree");
+      const f = await page.evaluate(() => starNav.view.fov); await page.click("#zoomIn"); assert.ok(await page.evaluate(() => starNav.view.fov) < f);
+      await shot("nav-round"); await page.click("#quit");
+
+      await page.click('[data-go="explore"]'); await shot("nav-explore");
+      for (const id of ["Ori", "Sco", "Vega"]) {
+        await page.selectOption("#find", id); await page.waitForTimeout(800); await shot("nav-find-" + id);
+        assert.ok(await page.evaluate((k) => { const v = k === "Vega" ? Quiz.star.Vega.v : Quiz.con[k].mid; return Sky.altAzOf(Sky.toLocal(Sky.skyMatrix(40, starNav.lst), v)).alt; }, id) > 14, id + " is up");
+      }
+      await page.click('[data-go="progress"]'); await page.click("#reset"); await page.click("#sheetNo");
+      assert.match(await page.textContent("#totals"), /8 of 10/, "keeping progress keeps it");
+      await page.click("#reset"); await page.click("#sheetYes"); assert.match(await page.textContent("#totals"), /^0 of 10/);
+    }
+    const enabled = () => page.locator('#levelList [data-open="1"]').count();
+    const start = async (i) => { await page.click(`#levelList button[data-level="${i}"]`); await page.click("#sheetYes"); };
     if (part === "position") {
       await page.evaluate(() => localStorage.setItem("starNavProgress", JSON.stringify({ best: { signposts: 8, pole: 8, winter: 8, summer: 8, keystars: 8 }, misses: {} })));
       await page.reload();
       assert.equal(await enabled(), 7, "Key stars opens Star-hopping and Find north");
-      for (let i = 7; i < 10; i++) { await page.click(`#levelList button[data-level="${i}"]`); await play(i, [4]); await page.click("#home2"); }
+      for (let i = 7; i < 10; i++) { await start(i); await play(i, [4]); await page.click("#home2"); }
       await page.reload(); assert.equal(await enabled(), 9);
-      await page.evaluate(() => document.querySelector("#home").scrollTo(0, 9999)); await shot("home-position");
+      await navigation();
       assert.deepEqual(errors, []); console.log("ok " + name); return;
     }
-    await page.click("#levelList button >> nth=0"); await play(0, [2, 5, 8]);
+    await page.click("#resume"); await play(0, [2, 5, 8]);
     assert.match(await page.textContent("#doneTitle"), /7 of 10/);
     await page.click("#home2");
-    assert.equal(await page.locator("#levelList button:enabled").count(), 1, "7 of 10 must not unlock");
+    assert.equal(await enabled(), 1, "7 of 10 must not unlock");
     for (let i = 0; i < 7; i++) {
-      await page.click(`#levelList button[data-level="${i}"]`); await play(i, i === 5 ? [3] : []);
+      await start(i); await play(i, i === 5 ? [3] : []);
       await page.click("#home2");
     }
     await page.reload();
-    assert.equal(await page.locator("#levelList button:enabled").count(), 8, "progress survives reload");
+    assert.equal(await enabled(), 8, "progress survives reload");
     await page.waitForTimeout(200); await shot("home-complete");
 
-    await page.click("#explore"); await page.waitForTimeout(150);
+    await page.click('[data-go="explore"]'); await page.waitForTimeout(150);
     await tapSky("star", "Polaris");
     assert.equal(await page.textContent("#infoName"), "Polaris"); await shot("explore");
     const fov = await page.evaluate(() => starNav.view.fov);

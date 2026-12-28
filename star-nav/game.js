@@ -14,6 +14,8 @@
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
     if (s && s.best && s.misses) saved = s;
+    const r = saved.round;
+    if (r && !(Array.isArray(r.qs) && r.qs[r.i] && L.LEVELS.some((l) => l.id === r.id))) delete saved.round;
   } catch (e) { /* storage unavailable: play without saving */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) { /* as above */ } };
   const unlocked = (i) => Q.isOpen(i, saved.best);
@@ -418,7 +420,7 @@
   cv.addEventListener("pointercancel", lift);
   cv.addEventListener("wheel", (e) => { e.preventDefault(); zoomBy(Math.exp(S.clamp(e.deltaY, -100, 100) * 0.0015)); }, { passive: false });
   addEventListener("keydown", (e) => {
-    if (e.target.tagName === "INPUT") return;
+    if (e.target.closest("input, select, dialog, #tabs")) return;
     const p = { ArrowLeft: [60, 0], ArrowRight: [-60, 0], ArrowUp: [0, 60], ArrowDown: [0, -60] }[e.key];
     if (p && mode !== "home") { e.preventDefault(); pan(...p); }
     else if (e.key === "+" || e.key === "=") zoomBy(0.9);
@@ -491,7 +493,8 @@
   // ---------- Rounds ----------
   const show = (id, on) => { $(id).hidden = !on; };
   function setMode(m) {
-    mode = m; lat = Q.LATITUDE; marks = []; picked = null; glide = null; dirty = true;
+    mode = m; lat = Q.LATITUDE; document.body.dataset.mode = m;
+    show("tabs", m !== "round"); show("zoom", m !== "home"); show("find", m === "explore"); show("bar", m === "round"); marks = []; picked = null; glide = null; dirty = true;
     show("home", m === "home"); show("round", m !== "home"); show("done", false);
     show("ask", m === "round"); show("feedback", false); show("info", m === "explore"); show("facing", m === "explore");
     show("dots", m === "round"); show("score", m === "round");
@@ -500,16 +503,29 @@
   }
 
   function startLevel(i) {
-    setMode("round");
-    if (L.LEVELS[i].kind === "con") L.LEVELS[i].items.forEach(loadArt);
-    R = { level: i, qs: Q.buildRound(L.LEVELS[i], saved.misses), i: -1, score: 0, streak: 0, results: [] };
-    nextQuestion();
+    R = { id: L.LEVELS[i].id, level: i, qs: Q.buildRound(L.LEVELS[i], saved.misses), i: -1, score: 0, streak: 0, results: [] };
+    enterRound(); nextQuestion();
+  }
+  // Rounds are stored after every step, so leaving, a phone call or a reload loses nothing.
+  function keepRound() { saved.round = R; save(); }
+  function resumeRound() {
+    R = JSON.parse(JSON.stringify(saved.round)); R.level = L.LEVELS.findIndex((l) => l.id === R.id);
+    enterRound();
+    if (R.answer) nextQuestion(); else openQuestion(R.hint);
+  }
+  function enterRound() {
+    setMode("round"); visit("round");
+    if (L.LEVELS[R.level].kind === "con") L.LEVELS[R.level].items.forEach(loadArt);
   }
 
   function nextQuestion() {
     R.i++;
     if (R.i >= R.qs.length) return finish();
-    Object.assign(R, { answer: null, hint: false, hopped: 0, sight: null, t0: Date.now() });
+    openQuestion(false);
+  }
+  function openQuestion(hinted) {
+    Object.assign(R, { answer: null, hint: hinted, hopped: 0, sight: null, t0: Date.now() });
+    keepRound();
     const q = R.qs[R.i];
     if (Q.isFix(q.kind)) { lat = q.lat; lst = q.lst; glide = null; Object.assign(view, q.view); return showFix(); }
     const area = targetArea(q);
@@ -536,9 +552,9 @@
         : `Almanac: its declination is ${deg1(Math.abs(dec))} ${dec < 0 ? "south" : "north"}.` + (q.stage ? "" : ` Latitude is its zenith angle ${signed(dec)}°.`);
     if (q.kind !== "north" && !q.stage) marks.push({ type: "star", id: Q.sighted(q), color: CORAL, pulse: true });
     $("choices").replaceChildren();
-    show("mark", north); $("mark").textContent = `Mark true ${HEADING[q.target]}`;
+    show("aim", north); $("mark").textContent = `Mark true ${HEADING[q.target]}`;
     show("dial", !north); setLat(45);
-    $("hint").disabled = false; $("hint").textContent = "Hint, −40 points";
+    $("hint").disabled = R.hint && R.qs[R.i].mode !== "hop"; $("hint").textContent = R.hint ? "Hint used" : "Hint, −40 points";
     show("ask", true); show("feedback", false); show("facing", !north);
     if (!north) showSight();
     drawDots(); dirty = true;
@@ -610,7 +626,7 @@
       const b = document.createElement("button"); b.textContent = Q.nameOf(q.kind, c); b.dataset.id = c;
       b.onclick = () => answer(c); return b;
     }));
-    $("hint").disabled = false; $("hint").textContent = "Hint, −40 points"; show("mark", false); show("dial", false);
+    $("hint").disabled = R.hint && R.qs[R.i].mode !== "hop"; $("hint").textContent = R.hint ? "Hint used" : "Hint, −40 points"; show("aim", false); show("dial", false);
     show("ask", true); show("feedback", false); show("facing", guided()); sayFacing(); drawDots(); dirty = true;
   }
 
@@ -622,7 +638,7 @@
   function hint() {
     const q = R.qs[R.i];
     if (R.answer || (R.hint && q.mode !== "hop")) return;
-    R.hint = true;
+    R.hint = true; keepRound();
     if (Q.isFix(q.kind)) hintFix(q);
     else if (q.mode === "name") {
       const wrong = [...$("choices").children].filter((b) => b.dataset.id !== q.id);
@@ -678,6 +694,7 @@
     show("ask", false); show("feedback", true); show("facing", false); drawDots();
     dirty = true;
     $("next").focus({ preventScroll: true });
+    keepRound();
   }
   const noteFor = (q) => (q.kind === "con" ? L.CONSTELLATIONS[q.id].note : q.kind === "star" ? L.STARS[q.id] : Q.hop[q.id].note);
 
@@ -686,10 +703,10 @@
 
   function finish() {
     const lv = L.LEVELS[R.level], right = R.results.filter(Boolean).length, passed = right >= Q.PASS;
-    saved.best[lv.id] = Math.max(saved.best[lv.id] || 0, right); save();
+    saved.best[lv.id] = Math.max(saved.best[lv.id] || 0, right); delete saved.round; save();
     const opened = Q.opens(lv.id), next = opened[0];
     marks = []; dirty = true; R.answer = "done";
-    show("done", true); show("feedback", false); show("ask", false);
+    show("done", true); show("zoom", false); show("feedback", false); show("ask", false);
     $("doneTitle").textContent = passed ? `${lv.name} complete` : `${right} of ${Q.ROUND} correct`;
     $("donePips").innerHTML = pips(Q.starsFor(right));
     $("doneText").textContent = passed
@@ -707,26 +724,106 @@
   }
 
   // ---------- Home and explore ----------
-  function goHome() {
+  const passed = (l) => (saved.best[l.id] || 0) >= Q.PASS;
+  let scrolled = 0;
+  function goHome(tab) {
     R = null; setMode("home"); lst = 16; // Orion rising out of the sea
     Object.assign(view, W >= 900 ? { az: 87, alt: 21, fov: 100 } : { az: 104, alt: -23, fov: 100 });
-    let fresh = true;
-    $("levelList").innerHTML = L.LEVELS.map((l, i) => {
-      const best = saved.best[l.id] || 0, open = unlocked(i), next = open && best < Q.PASS && fresh;
-      if (next) fresh = false;
-      const rank = !open ? "Locked" : best >= Q.PASS ? `<span class="pips" role="img" aria-label="${Q.starsFor(best)} of 3 stars">${pips(Q.starsFor(best))}</span>` : "Play";
-      const head = i === 0 ? "<h2>Learn the sky</h2><ol>" : l.id === "north" ? "</ol><h2>Find your position</h2><ol>" : "";
-      return `${head}<li class="${next ? "next" : ""}"><button data-level="${i}" ${open ? "" : "disabled"}><h3>${l.name}</h3><small>${l.blurb}</small><span class="rank">${rank}</span></button></li>`;
-    }).join("") + "</ol>";
-    $("reset").textContent = "Reset progress";
+    show("learn", tab !== "progress"); show("progress", tab === "progress");
+    if (tab === "progress") { drawProgress(); $("home").scrollTop = 0; } else { drawLevels(); $("home").scrollTop = scrolled; }
   }
+  function nextUp() {
+    const i = L.LEVELS.findIndex((l, k) => unlocked(k) && !passed(l));
+    return i < 0 ? L.LEVELS.length - 1 : i;
+  }
+  function drawLevels() {
+    const r = saved.round, l = r ? L.LEVELS.find((x) => x.id === r.id) : L.LEVELS[nextUp()];
+    const done = r ? r.results.length : 0;
+    $("resumeName").textContent = `${r ? "Resume" : passed(l) ? "Replay" : "Play"} ${l.name}`;
+    $("resumeText").textContent = r ? (done >= Q.ROUND ? "See your results" : `Question ${done + 1} of ${Q.ROUND}, ${r.score} points`) : l.blurb;
+    const split = L.LEVELS.findIndex((x) => x.id === "north");
+    const group = (name, from, to) => {
+      const set = L.LEVELS.slice(from, to);
+      return `<h2>${name}</h2><p>${set.filter(passed).length} of ${set.length} passed</p><ol>` + set.map((x, k) => {
+        const i = from + k, open = unlocked(i), best = saved.best[x.id] || 0;
+        const rank = !open ? "Locked" : passed(x) ? `<span class="pips" role="img" aria-label="${Q.starsFor(best)} of 3 stars">${pips(Q.starsFor(best))}</span>` : best ? `Best ${best} of 10` : "Open";
+        return `<li><button data-level="${i}" data-open="${open ? 1 : 0}"><h3>${x.name}</h3><small>${x.blurb}</small><span class="rank">${rank}</span></button></li>`;
+      }).join("") + "</ol>";
+    };
+    $("levelList").innerHTML = group("Learn the sky", 0, split) + group("Find your position", split);
+  }
+  function drawProgress() {
+    const best = (l) => saved.best[l.id] || 0;
+    $("totals").textContent = `${L.LEVELS.filter(passed).length} of ${L.LEVELS.length} levels passed, ${L.LEVELS.reduce((a, l) => a + Q.starsFor(best(l)), 0)} of ${3 * L.LEVELS.length} stars earned.`;
+    $("bars").innerHTML = L.LEVELS.map((l) => `<li><span>${l.name}</span><i><b style="width:${best(l) * 10}%"></b></i><span>${best(l) || "–"}</span></li>`).join("");
+    const weak = Object.keys(saved.misses).filter((id) => saved.misses[id] > 0 && (L.CONSTELLATIONS[id] || L.STARS[id])).sort((a, b) => saved.misses[b] - saved.misses[a]).slice(0, 10);
+    $("weakText").textContent = weak.length ? "Missed most. Tap one to see it in the sky." : "Constellations and stars you miss will be listed here.";
+    $("weak").replaceChildren(...weak.map((id) => {
+      const b = document.createElement("button"); b.textContent = L.CONSTELLATIONS[id] ? Q.con[id].name : id;
+      b.onclick = () => { go("explore"); focusOn(id); }; return b;
+    }));
+  }
+
+  // ---- One dialog for level details and confirmations
+  function ask(title, text, meta, yes, act, no = "Close") {
+    $("sheetTitle").textContent = title; $("sheetText").textContent = text; $("sheetMeta").textContent = meta;
+    $("sheetYes").textContent = yes; $("sheetNo").textContent = no;
+    $("sheetYes").onclick = () => { $("sheet").close(); act(); };
+    $("sheet").showModal();
+  }
+  function levelSheet(i) {
+    const l = L.LEVELS[i], best = saved.best[l.id] || 0;
+    if (!unlocked(i)) {
+      const need = L.LEVELS.findIndex((x, k) => (l.after ? x.id === l.after : k === i - 1));
+      return ask(l.name, `Locked. Get ${Q.PASS} of ${Q.ROUND} right in ${L.LEVELS[need].name} to open it.`, L.HOW[l.kind], `See ${L.LEVELS[need].name}`, () => levelSheet(need));
+    }
+    const r = saved.round, other = r && L.LEVELS.find((x) => x.id === r.id);
+    if (r && r.id === l.id) return ask(l.name, L.HOW[l.kind], `You are on question ${Math.min(Q.ROUND, r.results.length + 1)} of ${Q.ROUND}.`, "Resume", resumeRound);
+    ask(l.name, L.HOW[l.kind], `${Q.ROUND} questions, ${Q.PASS} right to pass.${best ? ` Your best is ${best}.` : ""}${r ? ` Starting this ends your paused ${other.name} round.` : ""}`, "Start", () => startLevel(i));
+  }
+
+  // ---- Screens follow the address, so the phone's back gesture works.
+  let here = "";
+  function visit(name) {
+    if (here === "levels" && name !== "levels") scrolled = $("home").scrollTop || scrolled;
+    here = name;
+    if (location.hash !== "#" + name) location.hash = name;
+    for (const b of $("tabs").children) if (b.dataset.go === name) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+  }
+  function go(name) {
+    if (name === "round" && saved.round) return resumeRound();
+    if (name !== "explore" && name !== "progress") name = "levels";
+    if ($("sheet").open) $("sheet").close();
+    visit(name);
+    if (name === "explore") explore(); else goHome(name);
+  }
+  addEventListener("hashchange", () => { const h = location.hash.slice(1) || "levels"; if (h !== here) go(h); });
+  $("home").addEventListener("scroll", () => { if (here === "levels" && !$("learn").hidden && mode === "home") scrolled = $("home").scrollTop; }, { passive: true });
+
+  function nudge(d) { view.az = S.mod(view.az + d, 360); glide = null; dirty = true; }
   function explore() {
     setMode("explore"); Object.assign(view, { az: 180, alt: 32, fov: 100 });
     const now = new Date();
     $("turn").value = Math.min(364, Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(now.getFullYear(), 0, 1)) / 864e5));
-    setDay();
+    setDay(); $("find").value = "";
     $("infoName").textContent = "Explore the sky";
-    $("infoText").textContent = "Tap any star or figure. Seen from 40°\u00a0N.";
+    $("infoText").textContent = "Tap any star or figure, or pick one from the list. Seen from 40°\u00a0N.";
+  }
+  {
+    const opts = (name, ids, text) => `<optgroup label="${name}">${ids.sort((a, b) => text(a).localeCompare(text(b))).map((id) => `<option value="${id}">${text(id)}</option>`).join("")}</optgroup>`;
+    $("find").innerHTML = '<option value="">Find a constellation or star</option>' + opts("Constellations", Object.keys(L.CONSTELLATIONS), (id) => Q.con[id].name) + opts("Navigation stars", Object.keys(L.STARS), (id) => id);
+  }
+  // Show one target. If it is too low at 10 pm on the chosen date, move to the date when it stands highest.
+  function focusOn(id) {
+    const v = L.CONSTELLATIONS[id] ? Q.con[id].mid : Q.star[id].v;
+    const high = (day) => S.altAzOf(S.toLocal(S.skyMatrix(lat, S.lstOn(day, HOUR)), v)).alt;
+    let moved = "";
+    if (high(+$("turn").value) < 15) {
+      let best = 0; for (let d = 1; d < 365; d++) if (high(d) > high(best)) best = d;
+      $("turn").value = best; setDay(); moved = ` Date moved to ${dateText(best)}, when it stands highest at 10 pm.`;
+    }
+    if (L.CONSTELLATIONS[id]) pickFigure(id); else { pickStar(stars.find((s) => s.name === id)); glideTo(v, 80, 0.06); }
+    picked.text += moved; describe(); $("find").value = id;
   }
   function setDay() {
     const day = +$("turn").value;
@@ -734,20 +831,22 @@
   }
   function inspect(x, y) {
     const s = starAt(x, y, stars.filter((t) => t.mag < 4.6)), id = s ? null : figureAt(x, y);
-    marks = []; picked = s; dirty = true;
-    if (s) {
-      if (Art[s.con]) marks.push({ type: "art", id: s.con });
-      const c = Q.con[s.con], title = s.name || (s.desig && c ? `${s.desig} ${c.gen}` : `HIP ${s.hip}`);
-      const nav = L.STARS[s.name] || (L.TOO_FAR_SOUTH.includes(s.name) ? "An almanac navigation star, always low from here." : "");
-      $("infoName").textContent = title;
-      picked.text = `${c ? c.name + ", " : ""}magnitude ${s.mag.toFixed(1)}. ${nav}`; describe();
-    } else if (id) {
-      const known = L.CONSTELLATIONS[id];
-      if (known) { marks.push({ type: "art", id }); reveal(id); }
-      marks.push({ type: "figure", id, color: CORAL });
-      $("infoName").textContent = Q.con[id].name + (known ? ", " + known.means : "");
-      picked = { v: Q.con[id].mid, figure: true, text: known ? known.note : "Not part of the levels." }; describe();
-    }
+    marks = []; picked = null; dirty = true; $("find").value = "";
+    if (s) pickStar(s); else if (id) pickFigure(id);
+  }
+  function pickStar(s) {
+    const c = Q.con[s.con], nav = L.STARS[s.name] || (L.TOO_FAR_SOUTH.includes(s.name) ? "An almanac navigation star, always low from here." : "");
+    marks = Art[s.con] ? [{ type: "art", id: s.con }] : []; dirty = true;
+    $("infoName").textContent = s.name || (s.desig && c ? `${s.desig} ${c.gen}` : `HIP ${s.hip}`);
+    picked = { v: s.v, text: `${c ? c.name + ", " : ""}magnitude ${s.mag.toFixed(1)}. ${nav}` }; describe();
+  }
+  function pickFigure(id) {
+    const known = L.CONSTELLATIONS[id];
+    marks = known ? [{ type: "art", id }] : []; dirty = true;
+    if (known) reveal(id);
+    marks.push({ type: "figure", id, color: CORAL });
+    $("infoName").textContent = Q.con[id].name + (known ? ", " + known.means : "");
+    picked = { v: Q.con[id].mid, figure: true, text: known ? known.note : "Not part of the levels." }; describe();
   }
   function describe() {
     if (!picked) return;
@@ -755,13 +854,20 @@
     $("infoText").textContent = `${picked.text || ""} ${h.alt > 0 ? `Azimuth ${bearing(h)}.` : "Now below the horizon."}`;
   }
 
-  $("levelList").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) startLevel(+b.dataset.level); });
-  $("explore").onclick = explore;
-  $("reset").onclick = (e) => {
-    if (e.target.textContent === "Reset progress") { e.target.textContent = "Tap again to erase"; return; }
-    saved = { best: {}, misses: {} }; save(); goHome();
-  };
-  $("quit").onclick = $("home2").onclick = goHome;
+  $("levelList").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) levelSheet(+b.dataset.level); });
+  $("resume").onclick = () => (saved.round ? resumeRound() : startLevel(nextUp()));
+  $("tabs").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) go(b.dataset.go); });
+  $("find").onchange = (e) => { if (e.target.value) focusOn(e.target.value); };
+  $("sheetNo").onclick = () => $("sheet").close();
+  $("sheet").addEventListener("click", (e) => { if (e.target === $("sheet")) $("sheet").close(); }); // tap outside
+  $("reset").onclick = () => ask("Reset progress?", "This erases every score, star and paused round on this device.", "It cannot be undone.", "Erase everything", () => {
+    saved = { best: {}, misses: {} }; save(); drawProgress();
+  }, "Keep progress");
+  $("quit").onclick = $("home2").onclick = () => go("levels");
+  $("left").onclick = () => nudge(-1);
+  $("right").onclick = () => nudge(1);
+  $("zoomIn").onclick = () => zoomBy(0.8);
+  $("zoomOut").onclick = () => zoomBy(1.25);
   $("next").onclick = nextQuestion;
   $("hint").onclick = hint;
   $("mark").onclick = () => answer(S.mod(view.az, 360));
@@ -777,5 +883,5 @@
     screenOf(kind, id) { aim(); return at(kind === "star" ? Q.star[id].v : id); },
   };
 
-  resize(); goHome(); requestAnimationFrame(frame);
+  resize(); go(location.hash.slice(1)); requestAnimationFrame(frame);
 })();

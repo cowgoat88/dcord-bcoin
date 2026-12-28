@@ -6,7 +6,9 @@ network connection is needed.
 
 ## Play
 
-- Drag to look around, pinch or scroll to zoom. Arrow keys, `+` and `-` also work.
+- Three tabs: Levels, Explore and Progress. The button at the top of Levels always leads to
+  the next step. A round can be paused at any time and resumed later, even after a reload.
+- Drag to look around, pinch or scroll to zoom. On-screen buttons, arrow keys, `+` and `-` also work.
 - A round is 10 questions: tap a named target, name a marked one (keys 1-4), or
   hop between stars in order.
 - Eight correct answers open the next level. Nine earn two stars, ten earn three.
@@ -23,7 +25,8 @@ network connection is needed.
 - The dashed line is the Sun's path on the date shown, with its sunrise and sunset
   points. It runs high and wide in summer, low and narrow in winter.
 - "Explore the sky" has no scoring. Tap anything to see its name, azimuth and zenith angle,
-  and slide through the year to see the stars and the Sun's path change.
+  pick a target from the list, and slide through the year to see the stars and the Sun's
+  path change.
 
 Outside the position levels, the sky is computed for 40° N at 10 pm local solar time, so the stars on view fix the date. Every target is at least 20° above the horizon when asked.
 
