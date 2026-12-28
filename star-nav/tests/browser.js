@@ -10,14 +10,15 @@ const L = require("../levels.js"), Q = require("../quiz.js");
   for (const [size, opt] of Object.entries({
     phone: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
     desktop: { viewport: { width: 1280, height: 800 } },
-  })) for (const part of (process.env.PART || "easy stars position").split(" ")) jobs[`${size}-${part}`] = [opt, part];
+  })) for (const part of (process.env.PART || "easy stars position welcome").split(" ")) jobs[`${size}-${part}`] = [opt, part];
   await Promise.all(Object.entries(jobs).map(async ([name, [opt, part]]) => {
     const page = await (await b.newContext(opt)).newPage(), errors = [];
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
     page.on("pageerror", (e) => errors.push(e.message));
     const shot = (s) => out && page.screenshot({ path: path.join(out, `${name}-${s}.png`) });
     const tap = (x, y) => (opt.hasTouch ? page.touchscreen.tap(x, y) : page.mouse.click(x, y));
-    await page.goto(url); await page.waitForTimeout(300); await shot("home");
+    await page.goto(url); await page.waitForTimeout(300); await shot("welcome");
+    assert.match(await page.textContent("#sheetMeta"), /Drag to look/); await page.click("#sheetNo"); await shot("home");
     assert.equal(await page.locator('#levelList [data-open="1"]').count(), 1);
 
     // Taps a sky direction as a player would, dragging it into the clear area first.
@@ -140,6 +141,33 @@ const L = require("../levels.js"), Q = require("../quiz.js");
     }
     const enabled = () => page.locator('#levelList [data-open="1"]').count();
     const start = async (i) => { await page.click(`#levelList button[data-level="${i}"]`); await page.click("#sheetYes"); };
+    if (part === "welcome") {
+      const isOpen = () => page.evaluate(() => document.querySelector("#sheet").open);
+      const visit = async (data) => { await page.evaluate((d) => (d ? localStorage.setItem("starNavProgress", JSON.stringify(d)) : localStorage.clear()), data); await page.goto("about:blank"); await page.goto(url); };
+      await page.reload(); assert.equal(await isOpen(), false, "shown once");
+      for (const close of [() => page.keyboard.press("Escape"), () => tap(opt.viewport.width / 2, 12)]) {
+        await visit(null); assert.equal(await isOpen(), true); await close(); await page.waitForTimeout(60);
+        assert.equal(await isOpen(), false); await page.reload(); assert.equal(await isOpen(), false, "closing counts as seen");
+      }
+      await visit({ best: { signposts: 8 }, misses: {} }); assert.equal(await isOpen(), false, "not for existing players");
+      await page.click('[data-go="progress"]'); await page.click("#reset"); await page.click("#sheetYes");
+      await page.reload(); assert.equal(await isOpen(), false, "not after a reset");
+      await visit(null); await page.click("#sheetYes");
+      assert.equal(await page.evaluate(() => starNav.round.id), "signposts");
+      await page.click("#quit"); const kept = await page.evaluate(() => JSON.stringify(JSON.parse(localStorage.starNavProgress).round.qs));
+      await visit({ best: {}, misses: {}, round: await page.evaluate(() => JSON.parse(localStorage.starNavProgress).round) });
+      assert.equal(await isOpen(), false, "not with a paused round");
+      await page.click('[data-go="progress"]'); await page.click("#how"); await shot("how");
+      assert.equal(await page.isVisible("#sheetNo"), false); await page.click("#sheetYes"); assert.ok(await page.isVisible("#totals"));
+      assert.equal(await page.evaluate(() => JSON.stringify(JSON.parse(localStorage.starNavProgress).round.qs)), kept, "paused round is kept");
+      if (opt.hasTouch) { await page.setViewportSize({ width: 360, height: 640 }); await visit(null); await shot("small");
+        assert.ok(await page.evaluate(() => document.querySelector("#sheet").scrollHeight <= document.querySelector("#sheet").clientHeight), "fits a small phone"); }
+      // Browsers that block storage must still play.
+      await page.addInitScript(() => Object.defineProperty(window, "localStorage", { get() { throw new Error("blocked"); } }));
+      await page.goto("about:blank"); await page.goto(url); await page.click("#sheetYes"); await play(0);
+      assert.match(await page.textContent("#doneTitle"), /complete/); await page.click("#home2"); assert.equal(await enabled(), 2);
+      assert.deepEqual(errors, []); console.log("ok " + name); return;
+    }
     if (part === "position") {
       await page.evaluate(() => localStorage.setItem("starNavProgress", JSON.stringify({ best: { signposts: 8, pole: 8, winter: 8, summer: 8, keystars: 8 }, misses: {} })));
       await page.reload();

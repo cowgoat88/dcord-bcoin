@@ -779,9 +779,17 @@
   // ---- One dialog for level details and confirmations
   function ask(title, text, meta, yes, act, no = "Close") {
     $("sheetTitle").textContent = title; $("sheetText").textContent = text; $("sheetMeta").textContent = meta;
-    $("sheetYes").textContent = yes; $("sheetNo").textContent = no;
+    $("sheetYes").textContent = yes; $("sheetNo").textContent = no; show("sheetNo", !!no);
     $("sheetYes").onclick = () => { $("sheet").close(); act(); };
     $("sheet").showModal();
+  }
+  // Greets a new player once. From the Progress tab it only explains, so it cannot end a paused round.
+  function welcome(first) {
+    ask("Star Nav", "Learn the constellations, then the stars sailors steer by, then find north and your latitude from the sky alone.",
+      `Drag to look around. Pinch or use + and − to zoom. Each round is ${Q.ROUND} questions, and ${Q.PASS} right opens the next level. Progress is saved in this browser only.`,
+      first ? `Start with ${L.LEVELS[0].name}` : "Got it", () => { if (first) startLevel(0); }, first ? "Look around first" : "");
+    $("sheetYes").focus();
+    saved.welcomed = true; save();
   }
   function levelSheet(i) {
     const l = L.LEVELS[i], best = saved.best[l.id] || 0;
@@ -872,8 +880,9 @@
   $("find").onchange = (e) => { if (e.target.value) focusOn(e.target.value); };
   $("sheetNo").onclick = () => $("sheet").close();
   $("sheet").addEventListener("click", (e) => { if (e.target === $("sheet")) $("sheet").close(); }); // tap outside
+  $("how").onclick = () => welcome(false);
   $("reset").onclick = () => ask("Reset progress?", "This erases every score, star and paused round on this device.", "It cannot be undone.", "Erase everything", () => {
-    saved = { best: {}, misses: {} }; save(); drawProgress();
+    saved = { best: {}, misses: {}, welcomed: true }; save(); drawProgress();
   }, "Keep progress");
   $("quit").onclick = $("home2").onclick = () => go("levels");
   $("left").onclick = () => nudge(-1);
@@ -895,5 +904,6 @@
     screenOf(kind, id) { aim(); return at(kind === "star" ? Q.star[id].v : id); },
   };
 
-  resize(); go(location.hash.slice(1)); requestAnimationFrame(frame);
+  const isNew = !saved.welcomed && !saved.round && !Object.keys(saved.best).length;
+  resize(); go(location.hash.slice(1)); if (isNew) welcome(true); requestAnimationFrame(frame);
 })();
