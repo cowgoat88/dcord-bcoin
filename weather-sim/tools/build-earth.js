@@ -3,45 +3,12 @@
    Weather, sea, ice, soil and terrain: ERA5 through WeatherBench 2 (Google Cloud public data).
    Contains modified Copernicus Climate Change Service information. Coastline: Natural Earth, public domain. */
 'use strict';
-const fs = require('fs'), path = require('path'), { execFile } = require('child_process');
+const fs = require('fs'), path = require('path'), { reader, pack } = require('./era5.js');
 const [cache, atlas] = process.argv.slice(2);
-const URL0 = 'https://storage.googleapis.com/weatherbench2/datasets/era5/1959-2023_01_10-6h-240x121_equiangular_with_poles_conservative.zarr/';
+const { get, southFirst } = reader(cache, '1959-2023_01_10-6h-240x121_equiangular_with_poles_conservative.zarr/');
 const NX = 96, NY = 48, L = 9, SIG = [0, 0.06, 0.15, 0.25, 0.37, 0.51, 0.66, 0.80, 0.92, 1];
 const PL = [50, 100, 150, 200, 250, 300, 400, 500, 600, 700, 850, 925, 1000], G = 9.80665, RD = 287;
 
-// ---------- Zarr chunks: Blosc container, LZ4 blocks, byte shuffle ----------
-function lz4(s, i, e, out, o) {
-  while (i < e) {
-    const t = s[i++]; let n = t >> 4, b;
-    if (n === 15) do { b = s[i++]; n += b; } while (b === 255);
-    for (let k = 0; k < n; k++) out[o++] = s[i++];
-    if (i >= e) break;
-    const f = s[i] | s[i + 1] << 8; i += 2; let m = t & 15;
-    if (m === 15) do { b = s[i++]; m += b; } while (b === 255);
-    for (m += 4; m > 0; m--) { out[o] = out[o - f]; o++; }
-  }
-}
-function blosc(s) {
-  const fl = s[2], ts = s[3], nb = s.readUInt32LE(4), bs = s.readUInt32LE(8), out = Buffer.alloc(nb);
-  if (fl & 2) { s.copy(out, 0, 16); return out; }
-  for (let b = 0; b * bs < nb; b++) {
-    let i = s.readInt32LE(16 + 4 * b); const len = Math.min(bs, nb - b * bs);
-    const split = !(fl & 16) && len === bs && ts <= 16 && bs / ts >= 128 ? ts : 1, ne = len / split, tmp = Buffer.alloc(len);
-    for (let q = 0; q < split; q++) { const c = s.readInt32LE(i); i += 4; if (c === ne) s.copy(tmp, q * ne, i, i + c); else lz4(s, i, i + c, tmp, q * ne); i += c; }
-    if (fl & 1) { const n = len / ts | 0; for (let j = 0; j < ts; j++) for (let k = 0; k < n; k++) out[b * bs + k * ts + j] = tmp[j * n + k]; } else tmp.copy(out, b * bs);
-  }
-  return out;
-}
-let busy = 0; const waiting = [];
-async function get(key) {
-  const file = path.join(cache, key.replace(/\//g, '_'));
-  if (!fs.existsSync(file)) {
-    if (busy >= 8) await new Promise(r => waiting.push(r)); busy++;
-    await new Promise((ok, no) => execFile('curl', ['-sSf', '-m', '90', '--retry', '3', '-o', file + '.part', URL0 + key], e => e ? no(e) : ok()));
-    fs.renameSync(file + '.part', file); busy--; if (waiting.length) waiting.shift()();
-  }
-  const b = blosc(fs.readFileSync(file)); return new Float32Array(b.buffer, b.byteOffset, b.length / 4);
-}
 const chunkOf = day => Math.floor((Date.parse(day + 'T00:00Z') - Date.parse('1959-01-01T00:00Z')) / 36e5 / 6 / 8);
 let south = true; // latitude order in the files, set at start
 
@@ -73,7 +40,6 @@ function fill(f) { // spread sea values over land so interpolation near coasts s
   }
   return f;
 }
-const pack = (a, T, scale, off = 0) => { const lim = { Int8Array: [-127, 127], Uint8Array: [0, 255], Int16Array: [-32767, 32767] }[T.name], o = T.from(a, v => Math.max(lim[0], Math.min(lim[1], Math.round((v - off) / scale)))); return { t: T.name, s: scale, o: off, d: Buffer.from(o.buffer).toString('base64') }; };
 
 // Natural Earth land polygons to a 1-bit 1024 x 512 mask
 function coast(file, W = 1024, H = 512) {
@@ -98,10 +64,7 @@ function coast(file, W = 1024, H = 512) {
 }
 
 (async () => {
-  fs.mkdirSync(cache, { recursive: true });
-  const latFile = path.join(cache, 'lat');
-  await new Promise((ok, no) => execFile('curl', ['-sSf', '-m', '30', '-o', latFile, URL0 + 'latitude/0'], e => e ? no(e) : ok()));
-  south = blosc(fs.readFileSync(latFile)).readDoubleLE(0) < 0;
+  south = await southFirst();
   const E = { NX, NY, L, SIG, credit: 'ERA5 via WeatherBench 2: contains modified Copernicus Climate Change Service information. Coastline: Natural Earth.' };
   const S = 240 * 121;
 

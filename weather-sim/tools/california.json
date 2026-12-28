@@ -1,0 +1,17 @@
+{
+  "id": "california",
+  "name": "California",
+  "west": -128, "south": 31, "dlon": 0.16, "dlat": 0.13333333333333333, "nx": 88, "ny": 90,
+  "utc": -8,
+  "stations": { "west": -125, "east": -114.7, "south": 31.8, "north": 42.2, "from": 1991, "to": 2023 },
+  "events": [
+    { "id": "2017-02", "name": "Oroville storms, February 2017", "start": "2017-02-06T12", "hours": 72, "use": "tune" },
+    { "id": "2019-02", "name": "Russian River flood, February 2019", "start": "2019-02-25T00", "hours": 72, "use": "tune" },
+    { "id": "2017-12", "name": "Santa Ana winds, December 2017", "start": "2017-12-04T00", "hours": 72, "use": "tune" },
+    { "id": "2020-07", "name": "Summer sea fog, July 2020", "start": "2020-07-06T00", "hours": 72, "use": "tune" },
+    { "id": "2021-01", "name": "Big Sur storm, January 2021", "start": "2021-01-26T12", "hours": 72, "use": "check" },
+    { "id": "2022-12", "name": "New Year's Eve storm, December 2022", "start": "2022-12-30T12", "hours": 72, "use": "check" },
+    { "id": "2023-01", "name": "Bomb cyclone, January 2023", "start": "2023-01-03T12", "hours": 72, "use": "check" },
+    { "id": "2020-09", "name": "Record heat, September 2020", "start": "2020-09-05T00", "hours": 72, "use": "check" }
+  ]
+}
