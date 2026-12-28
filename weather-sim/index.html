@@ -4,19 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Weather workshop</title>
-<meta name="claude:search" content="A weather simulator game with two scales. A spinning 3D Earth sits between a panel of dials (spin, tilt, sunlight, greenhouse gas, sea temperature, mountains, date) and live readings; the player grows and steers hurricanes and watches clouds, jet streams and rain belts respond. A local view grows clouds, fog, snow and thunderstorms over a sea, town and mountain. A menu of challenges, a click-anywhere probe and charts explain the meteorology. Also called an atmosphere sandbox, climate toy or globe weather sim.">
+<meta name="claude:search" content="A weather simulator game with three scales. A spinning 3D Earth sits between a panel of dials (spin, tilt, sunlight, greenhouse gas, sea temperature, mountains, date) and live readings; the player grows and steers hurricanes and watches clouds, jet streams and rain belts respond. A local view grows clouds, fog, snow and thunderstorms over a sea, town and mountain. A menu of challenges, a click-anywhere probe and charts explain the meteorology. Also called an atmosphere sandbox, climate toy or globe weather sim.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600&family=Barlow+Semi+Condensed:wght@600;700&display=swap">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <header>
   <h1>Weather workshop</h1>
-  <div id="modes" class="seg" role="group" aria-label="Scale"><button data-mode="globe">Globe</button><button data-mode="local">Local</button></div>
+  <div id="modes" class="seg" role="group" aria-label="Scale"><button data-mode="globe">Globe</button><button data-mode="region">Region</button><button data-mode="local">Local</button></div>
   <button id="menubtn">Challenges</button>
   <button id="units" aria-label="Switch units">Units</button>
 </header>
 <main>
   <div class="scene" id="world"></div>
+  <div class="scene" id="area" hidden></div>
   <div class="scene" id="here" hidden></div>
 </main>
 <dialog id="menu" aria-labelledby="menuttl"><div class="head"><h2 id="menuttl">Pick a challenge</h2><button id="menuclose">Close</button></div><div id="menulist"></div></dialog>
@@ -29,6 +30,10 @@
 <script src="globe-sim.js"></script>
 <script src="globe-missions.js"></script>
 <script src="globe.js"></script>
+<script src="region-kernel.js"></script>
+<script src="region-sim.js"></script>
+<script src="gfs.js"></script>
+<script src="region.js"></script>
 <script>UI.start();</script>
 </body>
 </html>

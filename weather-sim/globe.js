@@ -48,7 +48,7 @@
   const land = GlobeSim.unpack(E.land);
 
   // ---------- model runner ----------
-  let post; const inbox = m => { if (m.tag !== tag) return; prev = o; o = m; if (!first) first = m; if (!ui.level && booted) dials.doy = m.doy; fresh = true; score(); };
+  let post; let saving = null; const inbox = m => { if (m.tag !== tag) return; if (m.saved) { if (saving) saving(m.saved); saving = null; return; } prev = o; o = m; if (!first) first = m; if (!ui.level && booted) dials.doy = m.doy; fresh = true; score(); };
   const local = () => { const r = new GlobeSim.Runner(E, inbox, 18); post = m => r.tell(m); };
   function connect(then) {
     let ok = false; const fall = () => { if (!ok) { ok = true; local(); then(); } };
@@ -63,7 +63,7 @@
     canvas: '<canvas id="g-gl" aria-hidden="true"></canvas><canvas id="g-cv" tabindex="0" role="img" aria-label="The Earth and its weather. Drag to turn it, arrow keys also turn it, plus and minus zoom, space pauses."></canvas>',
     extras: '<div id="g-zoom"><button id="g-in" aria-label="Zoom in">+</button><button id="g-out" aria-label="Zoom out">−</button><button id="g-flat" aria-pressed="false" aria-label="Flat map">Map</button></div>',
     more: '<label class="clouds" id="g-cloudwrap">Clouds <span class="range free" id="g-cloudbar"><input type="range" id="g-clouds" min="0" max="100" step="5" aria-label="How much cloud to draw"></span></label>',
-    side: `<section class="pane" data-pane="place"><h2 id="g-where">Click the globe</h2><p id="g-say"></p><button class="main" id="g-open">Open local weather here</button><div>${READS.map(([k, n, t]) => `<details><summary><span>${n}</span><b id="g-r-${k}"></b></summary><p>${t}</p></details>`).join('')}</div></section>
+    side: `<section class="pane" data-pane="place"><h2 id="g-where">Click the globe</h2><p id="g-say"></p><div class="row"><button class="main" id="g-region" hidden>Open California from here</button><button class="main" id="g-open">Open local weather here</button></div><div>${READS.map(([k, n, t]) => `<details><summary><span>${n}</span><b id="g-r-${k}"></b></summary><p>${t}</p></details>`).join('')}</div></section>
 <section class="pane" data-pane="charts"><h3>What pushes the wind here</h3><svg id="g-arrows" role="img" aria-label="Arrows for wind, pressure push, Coriolis and friction at the chosen place"></svg><small id="g-force"></small></section>
 <section class="pane" data-pane="charts"><h3>Winds by latitude</h3><svg id="g-zonal" role="img" aria-label="Average west to east wind at each latitude, near the ground and at jet stream height"></svg><small>Average around the whole planet. Right of the line blows toward the east. The dashed line is the real Earth on the starting day.</small></section>
 <section class="pane" data-pane="charts"><h3>About this model</h3><small>It solves airflow, heat, moisture, sunlight and rain in 41,000 blocks of air, each about 400 km wide. Hurricanes are smaller than a block, so they run as a separate storm model carried by the simulated wind. Ocean and ice respond much faster than they really would. Changing the spin leaves the day 24 hours long, so you see the effect of spin alone. There are no ocean currents, so no El Niño. After the starting day the weather is Earth-like; it is not a forecast or a record.</small><small>Starting weather, sea and land: ERA5 through WeatherBench 2, containing modified Copernicus Climate Change Service information. Coastlines: Natural Earth.</small></section>`,
@@ -287,7 +287,7 @@ void main(){vec2 q=(gl_FragCoord.xy-res*.5)/R;float rim=1.,edge=1.;vec2 ll;
   }
   function readouts() {
     if (!o || !W) return; const p = here(), set = (k, v) => $('r-' + k).textContent = v;
-    const nm = place(p); $('where').textContent = nm[0].toUpperCase() + nm.slice(1); $('say').textContent = explain(p);
+    const nm = place(p); $('where').textContent = nm[0].toUpperCase() + nm.slice(1); $('say').textContent = explain(p); { const la = p.lat * D, lo = wrap(p.lon) * D; $('region').hidden = !(la > 28 && la < 46 && lo > -132 && lo < -110); }
     set('temp', F.temp(p.temp)); set('slp', p.slp.toFixed(0) + ' hPa'); set('wind', p.spd < 0.5 ? 'Calm' : F.speed(p.spd) + ' from ' + compass(p.u, p.v)); const j = Math.hypot(p.uj, p.vj); set('jet', F.speed(j) + ' from ' + compass(p.uj, p.vj)); set('shear', F.speed(Math.hypot(p.uj - p.u, p.vj - p.v)));
     set('rh', F.pct(p.rh)); set('cloud', F.pct(100 * p.cloud) + ', ' + F.rain(Math.max(0, p.rain)) + ' a day'); set('ground', (p.land ? p.snow > 8 ? 'Snow, ' : 'Land, ' : p.ice > 0.5 ? 'Sea ice, ' : 'Sea, ') + F.temp(p.ground));
     $('clock').innerHTML = `${dateText(o.doy)}<span>Day ${Math.floor(o.time / 86400) + 1}, planet average ${F.temp(o.mean)}</span>`;
@@ -325,6 +325,7 @@ void main(){vec2 q=(gl_FragCoord.xy-res*.5)/R;float rim=1.,edge=1.;vec2 ll;
     const n = Math.hypot(ax, ay) || 1, on = (p.u * ax + p.v * ay) / n, noon = Math.max(0, Math.cos(p.lat - o.sub[1])), zs = o.zs[c];
     return { air: p.temp + 0.0065 * zs, lapse: clamp((p.temp - o.t5[c]) / ((5200 - zs) / 1000 || 1), 4.5, 8.5), humidity: p.rh, sea: o.sst[sea0], wind: Math.sign(on || 1) * p.spd, shear: Math.hypot(p.uj - p.u, p.vj - p.v), sun: o.dials.sun * noon * (1 - 0.35 * p.cloud), hour: ((o.hour + (o.spin < 0 ? -1 : 1) * p.lon / (2 * PI) * 24) % 24 + 24) % 24 };
   }
+  $('region').addEventListener('click', () => { UI.show('region'); regionGame.start('globe', { lat: spot.lat * D, lon: spot.lon * D }); });
   $('open').addEventListener('click', () => { if (!o) return; const d = localDials(), h = d.hour; delete d.hour; weatherGame.load('', d, h, place(spot)); UI.show('local'); });
 
   // ---------- loop ----------
@@ -335,6 +336,6 @@ void main(){vec2 q=(gl_FragCoord.xy-res*.5)/R;float rim=1.,edge=1.;vec2 ll;
     if (brush && o) { post({ cmd: 'paint', lat: brush.lat, lon: brush.lon, kind: ui.tool, amt: dt * (ui.tool === 'push' ? 0.8 : 2.2), size: 1100, du: brush.dx, dv: brush.dy }); brush.dx *= 0.97; brush.dy *= 0.97; }
     draw(dt, ms / 1000); if (o && ms - told > 300) { told = ms; readouts(); }
   }
-  window.globeGame = { state: () => ui.scene.state(), get data() { return o; }, get won() { return won; }, localDials, load, look(a, b, z) { lat0 = a / D; lon0 = b / D; zoom = z || zoom; }, spotAt(a, b) { spot = { lat: a / D, lon: b / D }; readouts(); }, gl: useGL, send: m => post(m) }; // for the console and tests
+  window.globeGame = { save: fn => { saving = fn; post({ cmd: 'save' }); }, state: () => ui.scene.state(), get data() { return o; }, get won() { return won; }, localDials, load, look(a, b, z) { lat0 = a / D; lon0 = b / D; zoom = z || zoom; }, spotAt(a, b) { spot = { lat: a / D, lon: b / D }; readouts(); }, gl: useGL, send: m => post(m) }; // for the console and tests
   size.observe(cv); connect(() => { booted = true; if (saved) ui.scene.restore(saved); else load(''); }); requestAnimationFrame(frame);
 }

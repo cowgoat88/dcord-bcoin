@@ -32,6 +32,8 @@
     } catch (e) { GlobeSim.why = e.message; return null; }
   }
 
+  const SAVED = ['u', 'v', 'T', 'q', 'p', 'um', 'vm', 'Tm', 'pm', 'zs', 'ts', 'soil', 'snow', 'iceF', 'sst', 'anom', 'rain', 'cloud', 'cloudHi', 'sinkW'];
+
   class GlobeSim {
     constructor(earth, start, dials) {
       const s = this, { NX, NY, L, SIG } = earth, N = NX * NY; s.earth = earth;
@@ -367,6 +369,9 @@
       }
       o.mean = gt / w; o.storms = s.storms.map(m => ({ id: m.id, lat: m.lat, lon: m.lon, v: m.v, peak: m.peak, age: m.age, landed: m.landed, u: m.u || 0, w: m.w || 0, env: m.env, track: m.track.slice() })); return o;
     }
+    // Everything needed to carry on elsewhere from this moment; the Region view runs its own copy of the planet
+    save() { const o = { start: this.start, dials: { ...this.dials }, arrays: {} }; for (const n of SAVED) o.arrays[n] = Float32Array.from(this[n]); for (const n of ['doy', 'hour', 'time', 'count', 'spin', 'mountNow']) o[n] = this[n]; return o; }
+    resume(o) { const s = this; s.reset(o.start, o.dials); for (const n of SAVED) s[n].set(o.arrays[n]); for (const n of ['doy', 'hour', 'time', 'count', 'spin', 'mountNow']) s[n] = o[n]; s.first = false; s.annual(o.dials.tilt, o.dials.sun, s.sunNow); s.mass0 = s.mass(); s.wild = false; }
     ok() { for (let c = 0; c < this.N; c += 7) if (!(this.p[c] > 2e4 && this.p[c] < 1.3e5)) return false; for (let c = 0; c < this.u.length; c += 11) if (!(abs(this.u[c]) < 300)) return false; return true; }
   }
   // Keeps the model running at a chosen pace and hands out snapshots
@@ -375,6 +380,7 @@
     tell(m) {
       const r = this;
       if (m.cmd === 'load') { if (r.sim) r.sim.reset(m.start, m.dials); else r.sim = new GlobeSim(r.earth, m.start, m.dials); r.sim.wild = m.wild !== false; for (const s of m.storms || []) r.sim.addStorm(...s); r.start = m; r.tag = m.tag; r.owed = 0; r.sent = 0; }
+      else if (m.cmd === 'save') { if (r.sim) r.post({ saved: r.sim.save(), tag: r.tag }); return; }
       else if (m.cmd === 'rate') { r.rate = m.v; r.owed = 0; } else if (m.cmd === 'set') r.sim.set(m.k, m.v);
       else if (m.cmd === 'paint') r.sim.paint(m.lat, m.lon, m.kind, m.amt, m.size, m.du, m.dv); else if (m.cmd === 'storm') r.sim.addStorm(m.lat, m.lon, m.v);
       r.dirty = true; if (!r.on) { r.on = true; r.last = Date.now(); r.tick(); }
@@ -387,7 +393,7 @@
     }
   }
   Object.assign(GlobeSim, { Runner, DEFAULTS, TUNE, DT, OMEGA, qsat, unpack });
-  if (typeof importScripts === 'function' && typeof document === 'undefined') { // running as a background worker
+  if (typeof importScripts === 'function' && typeof document === 'undefined' && !root.REGION_WORKER) { // running as a background worker
     importScripts('earth.js', 'globe-kernel.js');
     const run = new Runner(root.EARTH, o => root.postMessage(o, Object.values(o).filter(v => v instanceof Float32Array).map(v => v.buffer)), 60);
     root.onmessage = e => run.tell(e.data);

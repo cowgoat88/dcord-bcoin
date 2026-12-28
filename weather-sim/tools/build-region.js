@@ -90,7 +90,7 @@ async function stations() {
   const lo = await crop('low_vegetation_cover', null), hi = await crop('high_vegetation_cover', null);
   const sst = new Float64Array(12 * N); await Promise.all(Array.from({ length: 12 }, async (_, m) => { for (let y = 2017; y < 2021; y++) toGrid(spread(await crop('sea_surface_temperature', indexOf(Date.UTC(y, m, 15))))).forEach((v, c) => sst[m * N + c] += v / 4); }));
   const { id, name, west, dlon, dlat, utc } = R;
-  js(id + '.js', 'REGION', { id, name, west, south: R.south, dlon, dlat, NX, NY, utc, credit, zs: pack(zs, Int16Array, 0.25), land: pack(land, Uint8Array, 1 / 255), forest: pack(toGrid(hi), Uint8Array, 1 / 255), grass: pack(toGrid(lo), Uint8Array, 1 / 255), sst: auto(sst, Uint8Array), map: { W, H, land: Buffer.from(mask.reduce((b, v, n) => { b[n >> 3] |= v << (n & 7); return b; }, new Uint8Array(W * H / 8))).toString('base64'), height: pack(fine, Uint8Array, 18) }, events: R.events });
+  js(id + '.js', 'REGION', { id, name, west, south: R.south, dlon, dlat, NX, NY, utc, credit, zs: pack(zs, Int16Array, 0.25), land: pack(land, Uint8Array, 1 / 255), forest: pack(toGrid(hi), Uint8Array, 1 / 255), grass: pack(toGrid(lo), Uint8Array, 1 / 255), sst: auto(sst, Uint8Array), zone: R.zone, places: R.places, live: R.live, map: { W, H, land: Buffer.from(mask.reduce((b, v, n) => { b[n >> 3] |= v << (n & 7); return b; }, new Uint8Array(W * H / 8))).toString('base64'), height: pack(fine, Uint8Array, 18) }, events: R.events });
 
   // Past events
   const st = await stations(); console.log(st.length, 'stations');

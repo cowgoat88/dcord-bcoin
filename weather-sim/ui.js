@@ -110,7 +110,7 @@
   const unitLabel = () => byId('units').textContent = us ? '°F, mph' : '°C, km/h';
   const tally = () => { let got = 0, all = 0; for (const k in scenes) { got += Object.keys(scenes[k].done).length; all += scenes[k].missions.length; } byId('menubtn').textContent = `Challenges ${got}/${all}`; };
   function menu() {
-    byId('menulist').innerHTML = Object.values(scenes).sort(s => s.name === mode ? -1 : 1).map(s => `<h3>${s.scene.menuTitle}</h3><div class="cards">${s.missions.map(m => `<button data-scene="${s.name}" data-l="${m.id}"><b>${m.title}</b>${s.done[m.id] ? `<span class="stars" aria-label="${s.done[m.id]} of 3 stars">${starText(s.done[m.id])}</span>` : ''}<small>${say(m.brief)}</small></button>`).join('')}</div>`).join('');
+    byId('menulist').innerHTML = Object.values(scenes).filter(s => s.missions.length).sort(s => s.name === mode ? -1 : 1).map(s => `<h3>${s.scene.menuTitle}</h3><div class="cards">${s.missions.map(m => `<button data-scene="${s.name}" data-l="${m.id}"><b>${m.title}</b>${s.done[m.id] ? `<span class="stars" aria-label="${s.done[m.id]} of 3 stars">${starText(s.done[m.id])}</span>` : ''}<small>${say(m.brief)}</small></button>`).join('')}</div>`).join('');
     byId('menu').showModal();
   }
   function start() {
