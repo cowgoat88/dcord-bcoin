@@ -119,20 +119,31 @@ professional reanalysis that supplies the outside weather.
 
 | Event | Rain | Normal | ERA5 | High | Low |
 |---|---|---|---|---|---|
-| Feb 2017, Oroville | 16 mm | 30 | 16 | 3.4 °C | 1.5 °C |
-| Feb 2019, Russian River | 16 mm | 29 | 15 | 3.9 | 2.2 |
+| Feb 2017, Oroville | 17 mm | 30 | 16 | 3.3 °C | 1.5 °C |
+| Feb 2019, Russian River | 17 mm | 29 | 15 | 3.9 | 2.0 |
 | Dec 2017, Santa Ana winds | 0.2 mm | 6.5 | 0.2 | 3.2 | 3.2 |
 | Jul 2020, marine layer | 0 mm | 0.4 | 0 | 3.8 | 3.4 |
-| **Jan 2021, Big Sur** | 22 mm | 35 | 16 | 1.7 | 1.7 |
-| **Dec 2022, New Year's Eve** | 24 mm | 41 | 19 | 2.2 | 1.9 |
-| **Jan 2023, bomb cyclone** | 15 mm | 25 | 15 | 2.3 | 1.7 |
+| **Jan 2021, Big Sur** | 21 mm | 35 | 16 | 1.6 | 1.7 |
+| **Dec 2022, New Year's Eve** | 24 mm | 41 | 19 | 2.1 | 1.8 |
+| **Jan 2023, bomb cyclone** | 14 mm | 25 | 15 | 2.2 | 1.6 |
 | **Sep 2020, heat wave** | 0 mm | 0.6 | 0 | 4.1 | 4.7 |
 
-Ordinary rainy-season weather is checked by `tools/region-climate.js` on 40 dates. Results are
-pending; the first few dates came out too dry.
+Average rain across the stations in the five storms is within about 15% of what was measured.
+
+Those dates were picked for being extreme. For the rainy season as a whole,
+`tools/region-climate.js` runs 40 three-day dates from October to April, 2010 to 2020:
+
+| | Simulated | Measured |
+|---|---|---|
+| Rain per day | 1.7 mm | 2.5 mm |
+| Days with 1 mm or more | 16% | 20% |
+| Days with 25 mm or more | 1.6% | 2.8% |
+| Rain per day, 2015 on (not used for tuning) | 1.3 mm | 2.1 mm |
 
 Known weaknesses:
 
+- Ordinary rainy-season weather is about a third too dry, worst in October, spring and
+  the desert. Large storms are close. The cause has not been found.
 - Winter afternoons are 1 to 3 °C too cool. Nights in the September heat wave are 3 °C
   too warm.
 - Cells of 15 km cannot show one canyon or town. Single thunderstorms, narrow fog banks

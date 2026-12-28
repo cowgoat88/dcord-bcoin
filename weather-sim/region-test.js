@@ -31,7 +31,7 @@ const TESTS = {
 for (const [name, id, d] of [['extreme storm', '2023-01', { sea: 8, moist: 130, mount: 1.5, sun: 120, co2: 8 }], ['extreme heat', '2020-09', { sun: 120, co2: 8, sea: 8 }], ['extreme cold', '2021-01', { sun: 0, co2: 0.25, sea: -8, moist: 50 }], ['extreme flat', '2017-12', { mount: 0, sea: 8 }]])
   TESTS[name] = () => { const s = new Sim(R, load(id), d); let w = 0; for (let h = 0; h < 72; h += 6) { hours(s, 6); assert(s.ok(), 'failed by hour ' + (h + 6)); w = Math.max(w, top(s.u)); } say('three days, strongest wind', w.toFixed(0), 'm/s'); };
 // Storms and heat never used for tuning. Limits are the scores in the README plus about 5%: average miss for rain in mm, day's high and low in C
-for (const [id, rain, high, low] of [['2021-01', 23.1, 1.8, 1.8], ['2022-12', 24.9, 2.3, 1.95], ['2023-01', 15.4, 2.4, 1.8], ['2020-09', 0.1, 4.3, 4.95]])
+for (const [id, rain, high, low] of [['2021-01', 22.6, 1.75, 1.8], ['2022-12', 25.2, 2.25, 1.9], ['2023-01', 15.3, 2.3, 1.75], ['2020-09', 0.1, 4.3, 4.95]])
   TESTS['score ' + id] = () => { const o = require('./tools/region-score.js').run(id); assert(o, 'unstable'); say(`average miss: rain ${o.rain.mae} mm (monthly normal ${o.normal.mae}, ERA5 ${o.era5.mae}), high ${o.high.mae} C, low ${o.low.mae} C`); assert(o.rain.mae <= rain && o.rain.mae <= o.normal.mae); assert(o.high.mae <= high); assert(o.low.mae <= low); };
 const arg = process.argv[2];
 if (TESTS[arg]) TESTS[arg]();
