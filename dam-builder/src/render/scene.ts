@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { MATERIALS } from '../data/materials';
-import { GRID, streamY } from '../level/millCreek';
+import { GRID } from '../level/millCreek';
+import { LANDS, type Land } from '../sandbox/lands';
 import type { Conduit } from '../sim/conduit';
 import type { Pt } from '../level/dam';
 
@@ -85,15 +86,15 @@ export class Scene {
   private marks = new THREE.Group();
   private preview = new THREE.Group();
   private pipes = new THREE.Group();
-  private trees: THREE.InstancedMesh;
-  private treeAt: { k: number; m: THREE.Matrix4; alive: boolean }[] = [];
+  private trees: THREE.InstancedMesh | null = null;
+  private treeAt: { k: number; m: THREE.Matrix4; y: number }[] = [];
   frame: Frame | null = null;
   overlay: Overlay = 'none';
   private surf = new Float32Array(N);
   private readonly lin: [number, number, number][];
   frames = 0;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, land: Land = LANDS.valley) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
     this.renderer.setPixelRatio(Math.min(2, devicePixelRatio));
     this.scene.background = new THREE.Color(0xc6d3da);
@@ -142,8 +143,15 @@ export class Scene {
     this.ghost = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshLambertMaterial({ color: 0xf47230, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }));
     this.ghost.frustumCulled = false; this.ghost.renderOrder = 3; this.scene.add(this.ghost, this.marks, this.preview, this.pipes);
 
-    this.trees = this.plant();
-    this.town();
+    this.setLand(land);
+  }
+
+  /** Dress the ground with this land's trees and houses. */
+  setLand(land: Land) {
+    if (this.trees) { this.scene.remove(this.trees); this.trees.geometry.dispose(); this.trees.dispose(); }
+    for (const h of this.houses) this.scene.remove(h.m);
+    this.treeAt = []; this.houses = [];
+    this.trees = this.plant(land); this.town(land);
   }
 
   private edge(): number[] {
@@ -155,7 +163,7 @@ export class Scene {
     return e;
   }
 
-  private plant(): THREE.InstancedMesh {
+  private plant(land: Land): THREE.InstancedMesh {
     const cone = new THREE.ConeGeometry(2.1, 8, 6); cone.translate(0, 5, 0);
     const mesh = new THREE.InstancedMesh(cone, new THREE.MeshLambertMaterial({ color: 0xffffff }), 900);
     let s = 7;
@@ -163,10 +171,10 @@ export class Scene {
     const col = new THREE.Color();
     for (let tries = 0; this.treeAt.length < 900 && tries < 9000; tries++) {
       const x = rnd() * (LX - 8) + 4, y = rnd() * (LY - 8) + 4;
-      const off = Math.abs(y - streamY(x));
-      if (off < 42 || rnd() > (off - 30) / 90 || Math.sin(x * 0.03) * Math.cos(y * 0.045) < -0.25) continue;
+      const density = land.trees(x, y);
+      if (density <= 0 || rnd() > density || Math.sin(x * 0.03) * Math.cos(y * 0.045) < -0.25) continue;
       const k = Math.floor(y / dx) * nx + Math.floor(x / dx), size = 0.65 + rnd() * 0.7;
-      this.treeAt.push({ k, alive: true, m: new THREE.Matrix4().compose(new THREE.Vector3(wx(x), 0, wz(y)), new THREE.Quaternion(), new THREE.Vector3(size, size, size)) });
+      this.treeAt.push({ k, y: NaN, m: new THREE.Matrix4().compose(new THREE.Vector3(wx(x), 0, wz(y)), new THREE.Quaternion(), new THREE.Vector3(size, size, size)) });
       mesh.setColorAt(this.treeAt.length - 1, col.setHSL(0.27 + rnd() * 0.07, 0.28, 0.2 + rnd() * 0.09));
     }
     mesh.count = this.treeAt.length; mesh.frustumCulled = false;
@@ -175,10 +183,10 @@ export class Scene {
   }
 
   private houses: { m: THREE.Object3D; k: number }[] = [];
-  private town() {
+  private town(land: Land) {
     const wall = new THREE.MeshLambertMaterial({ color: 0xe9e2d5 }), roof = new THREE.MeshLambertMaterial({ color: 0x8c4a3a });
-    for (const [x, o] of [[592, 30], [606, 26], [621, 31], [598, -30], [614, -27], [628, -33], [584, -36], [610, 41]] as const) {
-      const g = new THREE.Group(), y = streamY(x) + o;
+    for (const [x, y] of land.houses) {
+      const g = new THREE.Group();
       const b = new THREE.Mesh(new THREE.BoxGeometry(8, 5, 6), wall); b.position.y = 2.2;
       const r = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 4.6, 3.2, 4), roof); r.rotation.y = Math.PI / 4; r.scale.set(1.35, 1, 1.05); r.position.y = 6.2;
       g.add(b, r); g.position.set(wx(x), 0, wz(y)); g.rotation.y = (x % 7) * 0.1;
@@ -225,12 +233,12 @@ export class Scene {
       sp.set([X, wy(z[k]), Z, X, wy(Z0 - 6), Z], e * 6);
     });
     this.skirt.attributes.position.needsUpdate = true;
+    const trees = this.trees!;
     this.treeAt.forEach((t, i) => {
-      const alive = Math.abs(f.diff[t.k]) < 0.3 && h[t.k] < 1.5;
-      const m = t.m.clone(); m.elements[13] = alive ? wy(z[t.k]) : -500;
-      this.trees.setMatrixAt(i, m);
+      const y = Math.abs(f.diff[t.k]) < 0.3 && h[t.k] < 1.5 ? wy(z[t.k]) : -500;
+      if (y === t.y) return;
+      t.y = y; t.m.elements[13] = y; trees.setMatrixAt(i, t.m); trees.instanceMatrix.needsUpdate = true;
     });
-    this.trees.instanceMatrix.needsUpdate = true;
     for (const o of this.houses) o.m.position.y = wy(z[o.k]);
     this.tMat.uniforms.mode.value = this.overlay === 'change' ? 1 : 0;
     this.wMat.uniforms.mode.value = this.overlay === 'depth' || this.overlay === 'speed' || this.overlay === 'shear' ? 1 : 0;

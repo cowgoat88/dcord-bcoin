@@ -200,6 +200,7 @@ export class App {
       el('div', { class: 'seg', role: 'group', 'aria-label': 'Simulation speed' }, ...speeds.map(([v, t]) =>
         el('button', { 'aria-pressed': String(this.speed === v), onclick: () => this.setSpeed(v, true) }, t))),
       el('div', { class: 'card' }, el('span', { class: 'muted' }, 'Funds left '), funds),
+      el('button', { onclick: () => location.reload() }, 'Menu'),
     );
     const upd = () => { const c = this.state!, left = RULES.funds - c.spent; funds.textContent = U.money(left); funds.className = left < 0 ? 'num over' : 'num'; };
     upd(); this.liveTop = upd;

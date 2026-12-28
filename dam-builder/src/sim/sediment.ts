@@ -28,8 +28,16 @@ export class Sediment {
   outBedload = 0;
   /** upstream columns with a sediment supply: bedload leaves them without lowering the bed */
   feedColumns = 0;
+  /**
+   * River mode: grains settle at every flow strength, so the load tends to a transport capacity
+   * instead of growing without limit, and the feed columns supply that load. `morfac` then scales
+   * bed change only. Off by default: Mill Creek is tuned to one-way entrainment.
+   */
+  capacity = false;
   /** cumulative solids supplied that way, m3 */
   inBedload = 0;
+  /** solids supplied in suspension at the feed columns, m3 */
+  inSuspended = 0;
   /** shear stress of the last update, Pa */
   readonly tau: Float64Array;
   private readonly dz: Float64Array;
@@ -59,13 +67,23 @@ export class Sediment {
       const tk = (RHO_G * n[k] * n[k] * sp2) / Math.cbrt(hk);
       tau[k] = tk;
       if (s[k] > 0) {
-        const free = Math.max(0, 1 - tk / this.tauDeposit);
+        const free = this.capacity ? 1 : Math.max(0, 1 - tk / this.tauDeposit);
         const fall = s[k] * (1 - Math.exp((-this.settling * free * dt) / hk));
-        if (fall > 0) this.settle(k, fall);
+        if (fall > 0 && !(this.capacity && i < this.feedColumns)) this.settle(k, fall);
       }
       if (tk > 0.3) {
         const m = MATERIALS[t.surface(k)];
-        if (m.kd > 0 && tk > m.tauC && i >= this.feedColumns) {
+        if (this.capacity) {
+          if (i < this.feedColumns) {
+            const sand = MATERIALS[MAT.SAND];
+            const want = Math.min(C_MAX, (sand.kd * Math.max(0, tk - sand.tauC) * SOLID) / this.settling) * hk;
+            this.inSuspended += (want - s[k]) * dx * dx; s[k] = want;
+          } else if (m.kd > 0 && tk > m.tauC) {
+            const room = Math.max(0, C_MAX * hk - s[k]) / SOLID;
+            const e = t.erode(k, Math.min(m.kd * (tk - m.tauC) * dt, room) * this.morfac);
+            if (e > 0) { s[k] += (e / this.morfac) * SOLID; t.updateRoughness(k); }
+          }
+        } else if (m.kd > 0 && tk > m.tauC && i >= this.feedColumns) {
           const room = Math.max(0, C_MAX * hk - s[k]) / SOLID;
           const e = t.erode(k, Math.min(m.kd * (tk - m.tauC) * mdt, room, 0.25));
           if (e > 0) { s[k] += e * SOLID; t.updateRoughness(k); }
@@ -101,6 +119,11 @@ export class Sediment {
       const d = dz[k];
       if (d === 0) continue;
       dz[k] = 0;
+      if (this.capacity && k % nx < this.feedColumns) {
+        // the feed bed is fixed: sand passed between feed cells was never supplied to the river
+        this.inBedload -= d * dx * dx * SOLID;
+        continue;
+      }
       if (d > 0) t.deposit(k, d);
       else {
         let left = -d;
@@ -112,7 +135,7 @@ export class Sediment {
 
   private settle(k: number, solids: number) {
     this.w.s[k] -= solids;
-    this.t.deposit(k, solids / SOLID);
+    this.t.deposit(k, (solids / SOLID) * (this.capacity ? this.morfac : 1));
     this.t.updateRoughness(k);
   }
 

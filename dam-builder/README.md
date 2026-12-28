@@ -1,8 +1,9 @@
 # Dam Builder
 
-Browser game about earth dams, driven by a real hydraulics and soil model. First level: **Mill Creek**.
+Browser game about moving water and ground, driven by a real hydraulics and soil model.
 
-Divert the stream, design and build an embankment, fill the reservoir, then survive a design flood.
+- **Sandbox:** an endless river across a sandy plain. Dig, raise, flatten and smooth the ground by hand while the water runs. No goals, no budget.
+- **Mill Creek:** divert the stream, design and build an embankment, fill the reservoir, then survive a design flood.
 
 ## Run
 
@@ -15,7 +16,16 @@ npm run bench    # solver speed on the level grid
 node tools/browser.mjs win <outDir>   # plays the built page in Chromium (also: breach, phone); needs Playwright
 ```
 
-## Controls
+## Sandbox
+
+- Hold and drag with a tool to move ground. Right-drag or two fingers moves the view.
+- Keys 1 to 5 pick a tool, `[` and `]` change brush size, Ctrl+Z undoes a stroke. Undo restores ground, not water.
+- **River** opens flow, surge, overlays and the choice of land.
+- Erosion runs at 4 times the speed of the water, so solids balance exactly only when `morfac` is 1.
+- Work is not saved yet.
+- `node tools/sandbox.mjs desktop|phone <outDir>` plays it in Chromium. `npx vite-node tools/plain.ts [hours] [flow]` reports how the plain changes over time.
+
+## Mill Creek controls
 
 - Drag to orbit, scroll or pinch to zoom, right-drag or two fingers to pan.
 - With a tool selected, left-drag or one finger draws. Right-drag or two fingers moves the view.

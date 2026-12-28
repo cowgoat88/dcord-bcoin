@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Dam Builder: Mill Creek</title>
-<meta name="claude:search" content="Browser game about building an earth dam in a 3D valley with simulated water, erosion and soil mechanics. The player diverts a stream, designs the dam cross-section, fills the reservoir and tests it against a flood. Similar to bridge-building games, with hydraulics.">
+<title>Dam Builder</title>
+<meta name="claude:search" content="Browser game about moving water in 3D. In the sandbox the player digs, raises and flattens ground by hand while an endless river erodes and reshapes it. In the Mill Creek level the player designs and tests an earth dam. Similar to terraforming and bridge-building games, with simulated hydraulics.">
 <link rel="icon" href="data:,">
 </head>
 <body>
@@ -14,7 +14,12 @@
   <div id="hud"></div>
   <aside id="panel"></aside>
   <div id="toast" role="status"></div>
-  <div id="loading">Surveying the valley…</div>
+  <div id="loading" hidden>Letting the river settle…</div>
+  <main id="start">
+    <h1>Dam Builder</h1>
+    <button id="goSand"><b>Sandbox</b><span>An endless river and ground you can move by hand. No goals, no budget.</span></button>
+    <button id="goDam"><b>Mill Creek</b><span>Design an earth dam, build it, and test it against a flood.</span></button>
+  </main>
 </div>
 <script type="module" src="/src/main.ts"></script>
 </body>

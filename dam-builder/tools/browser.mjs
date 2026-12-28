@@ -10,7 +10,8 @@ const page = await ctx.newPage(), errors = [];
 page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 page.on('pageerror', (e) => errors.push(String(e)));
 await page.goto('file://' + resolve('dist/index.html'));
-await page.waitForFunction(() => document.getElementById('loading').hidden, null, { timeout: 60000 });
+await page.click('#goDam');
+await page.waitForFunction(() => window.__dam.scene.frame, null, { timeout: 60000 });
 const shot = (n) => page.screenshot({ path: `${out}/${mode}-${n}.png` });
 const tab = (n) => page.getByRole('tab', { name: n }).click();
 const drag = async (a, b) => {
