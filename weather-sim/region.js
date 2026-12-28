@@ -67,7 +67,9 @@
   // ---------- starting ----------
   function note(html) { $('note').hidden = !html; $('note').innerHTML = html || ''; }
   const trouble = (what, e) => note(`<b>${what}</b><span>${String(e && e.message || e).replace(/[<&]/g, '')}</span><div class="row"><button data-do="event">Use a past event instead</button></div>`);
-  function begin() { return ready ||= (async () => { try { await script(FOLDER + ID + '.js'); R = window.REGION; prepare(); connect(); ui.render(); if (!now) await open(PRESETS[ui.preset][1]); } catch (e) { ready = null; trouble('The map could not be loaded.', e); } })(); }
+  // Some hosts forbid outside downloads. The browser says so without sending anything; then the live start is not offered
+  function askLive() { const no = e => { if (!/noaa-gfs/.test(e.blockedURI)) return; document.removeEventListener('securitypolicyviolation', no); const q = $('preset').querySelector(`option[value="${PRESETS.length - 1}"]`); if (q) q.remove(); }; document.addEventListener('securitypolicyviolation', no); fetch('https://noaa-gfs-bdp-pds.s3.amazonaws.com/?list-type=2&max-keys=1').catch(() => { }); }
+  function begin() { return ready ||= (async () => { try { await script(FOLDER + ID + '.js'); R = window.REGION; prepare(); connect(); ui.render(); askLive(); if (!now) await open(PRESETS[ui.preset][1]); } catch (e) { ready = null; trouble('The map could not be loaded.', e); } })(); }
   function connect() {
     const local = () => { const r = new RegionSim.Runner(R, inbox, 18); post = m => r.tell(m); }, replay = () => { local(); if (lastLoad) post(lastLoad); post({ cmd: 'rate', v: active ? ui.rate : 0 }); post({ cmd: 'spot', v: cellAt(spot) }); };
     try { const w = new Worker('region-sim.js'); let fell = false; w.onmessage = e => inbox(e.data); w.onerror = e => { e.preventDefault(); if (!fell) { fell = true; replay(); } }; w.postMessage({ region: R }); post = m => w.postMessage(m); } catch { local(); }

@@ -35,8 +35,9 @@ California from above with its real terrain, in cells about 15 km across.
   what weather stations measured, and a chart compares them with the simulation.
 - The live start downloads about 29 MB, shown before it begins, and runs 48 hours. It
   needs a connection to `noaa-gfs-bdp-pds.s3.amazonaws.com`. Current airport readings
-  from `api.weather.gov` are added when that site answers. It is a simulation, not a
-  forecast: for decisions, use [weather.gov](https://www.weather.gov).
+  from `api.weather.gov` are added when that site answers. The
+  choice disappears where the page's host blocks outside downloads, as claude.ai does.
+  It is a simulation, not a forecast: for decisions, use [weather.gov](https://www.weather.gov).
 
 ## Play the local view
 
