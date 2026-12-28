@@ -32,6 +32,7 @@
   };
   const altAz = (ra, dec, lat, lst) => altAzOf(toLocal(skyMatrix(lat, lst), eqVec(ra, dec)));
 
+  const turnTo = (from, to) => mod(to - from + 180, 360) - 180; // shortest signed turn
   const angle = (a, b) => Math.acos(clamp(dot(a, b), -1, 1)) / D;
 
   // Smallest angle from p to the great-circle segment a-b.
@@ -107,7 +108,7 @@
     return s.map((x) => x / n);
   }
 
-  const api = { D, clamp, mod, eqVec, skyMatrix, toLocal, altAzOf, localOf, altAz, angle,
+  const api = { D, clamp, mod, eqVec, skyMatrix, toLocal, altAzOf, localOf, altAz, angle, turnTo,
     angleToSegment, camera, project, unproject, centroid, sunAt, lstOn, dayOf, sunTrack, pinned };
   if (typeof module !== "undefined") module.exports = api;
   else root.Sky = api;

@@ -4,12 +4,14 @@ const { chromium } = require("playwright"), path = require("path"), assert = req
 const out = process.argv[2], url = "file://" + path.join(__dirname, "..", "index.html");
 const L = require("../levels.js"), Q = require("../quiz.js");
 
+// Star levels and position levels run side by side, on both screen sizes.
 (async () => {
-  const b = await chromium.launch();
-  await Promise.all(Object.entries({
+  const b = await chromium.launch(), jobs = {};
+  for (const [size, opt] of Object.entries({
     phone: { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true },
     desktop: { viewport: { width: 1280, height: 800 } },
-  }).map(async ([name, opt]) => {
+  })) for (const part of ["stars", "position"]) jobs[`${size}-${part}`] = [opt, part];
+  await Promise.all(Object.entries(jobs).map(async ([name, [opt, part]]) => {
     const page = await (await b.newContext(opt)).newPage(), errors = [];
     page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
     page.on("pageerror", (e) => errors.push(e.message));
@@ -36,11 +38,29 @@ const L = require("../levels.js"), Q = require("../quiz.js");
       for (let i = 0; i < 10; i++) {
         const q = await page.evaluate(() => { const r = starNav.round; return r.qs[r.i]; });
         const tag = `L${level + 1}-${q.mode}-${q.stage}`;
-        assert.equal(await page.isVisible("#facing"), q.kind === "con", "azimuth readout on constellation levels only");
+        assert.equal(await page.isVisible("#facing"), ["con", "south"].includes(q.kind), "readout only where it belongs");
         if (!seen[tag]) { seen[tag] = 1; await page.waitForTimeout(60); await shot(tag); }
         if (i === 1 && q.mode !== "hop") { await page.click("#hint"); await page.waitForTimeout(750); await shot(`L${level + 1}-hint-${q.mode}`); }
         const wrong = wrongAt.includes(i);
-        if (q.mode === "name") {
+        if (q.mode === "north") {
+          const az = (q.target + (wrong ? 40 : 1)) % 360;
+          for (let k = 0; k < 60; k++) { // turn with the arrow keys, as a player without touch would
+            const d = await page.evaluate((a) => Sky.turnTo(starNav.view.az, a), az);
+            if (Math.abs(d) < 3) break;
+            if (Math.abs(d) < 9) await page.keyboard.press("+");
+            await page.keyboard.press(d > 0 ? "ArrowRight" : "ArrowLeft");
+          }
+          await page.click("#mark");
+        } else if (q.mode === "polaris" || q.mode === "south") {
+          const s = q.mode === "south" ? q.id : "Polaris";
+          await tapSky("star", s);
+          const za = parseFloat((await page.textContent("#facing")).match(/[\d.]+/)[0]);
+          const lat = Math.round(q.mode === "south" ? za + Q.star[s].dec : 90 - za) + (wrong ? 9 : 0);
+          await page.locator("#lat").fill(String(lat - 1)); await page.click("#more");
+          assert.equal(await page.textContent("#latOut"), lat + "° N");
+          await shot(`${tag}-ready`);
+          await page.click("#submit");
+        } else if (q.mode === "name") {
           const c = wrong ? await page.evaluate((id) => [...document.querySelectorAll("#choices button")].find((x) => x.dataset.id !== id && !x.disabled).dataset.id, q.id) : q.id;
           await page.click(`#choices button[data-id="${c}"]`);
         } else if (q.mode === "hop") {
@@ -60,16 +80,26 @@ const L = require("../levels.js"), Q = require("../quiz.js");
       await shot(`L${level + 1}-done`);
     }
 
+    const enabled = () => page.locator("#levelList button:enabled").count();
+    if (part === "position") {
+      await page.evaluate(() => localStorage.setItem("starNavProgress", JSON.stringify({ best: { signposts: 8, pole: 8, winter: 8, summer: 8, keystars: 8 }, misses: {} })));
+      await page.reload();
+      assert.equal(await enabled(), 7, "Key stars opens Star-hopping and Find north");
+      for (let i = 7; i < 10; i++) { await page.click(`#levelList button[data-level="${i}"]`); await play(i, [4]); await page.click("#home2"); }
+      await page.reload(); assert.equal(await enabled(), 9);
+      await page.evaluate(() => document.querySelector("#home").scrollTo(0, 9999)); await shot("home-position");
+      assert.deepEqual(errors, []); console.log("ok " + name); return;
+    }
     await page.click("#levelList button >> nth=0"); await play(0, [2, 5, 8]);
     assert.match(await page.textContent("#doneTitle"), /7 of 10/);
     await page.click("#home2");
     assert.equal(await page.locator("#levelList button:enabled").count(), 1, "7 of 10 must not unlock");
-    for (let i = 0; i < L.LEVELS.length; i++) {
+    for (let i = 0; i < 7; i++) {
       await page.click(`#levelList button[data-level="${i}"]`); await play(i, i === 5 ? [3] : []);
       await page.click("#home2");
     }
     await page.reload();
-    assert.equal(await page.locator("#levelList button:enabled").count(), 7, "progress survives reload");
+    assert.equal(await page.locator("#levelList button:enabled").count(), 8, "progress survives reload");
     await page.waitForTimeout(200); await shot("home-complete");
 
     await page.click("#explore"); await page.waitForTimeout(150);

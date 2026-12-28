@@ -9,7 +9,8 @@
   const LATITUDE = 40, MIN_ALT = 20, ROUND = 10, PASS = 8;
 
   const star = {}, con = {};
-  for (const s of Data.stars) if (s[5]) star[s[5]] = { name: s[5], mag: s[3], con: s[7], v: Sky.eqVec(s[1], s[2]) };
+  const isFix = (kind) => kind === "north" || kind === "polaris" || kind === "south"; // position levels
+  for (const s of Data.stars) if (s[5]) star[s[5]] = { name: s[5], ra: s[1], dec: s[2], mag: s[3], con: s[7], v: Sky.eqVec(s[1], s[2]) };
   for (const id in Data.constellations) {
     const c = Data.constellations[id];
     const lines = c.lines.map((l) => l.map((p) => Sky.eqVec(p[0], p[1])));
@@ -74,8 +75,45 @@
   // stage 0: figure lines shown. 1: faint lines. 2: stars only.
   const stageOf = (i) => (i < 4 ? 0 : i < 7 ? 1 : 2);
 
+  // ---- Position levels. The place, and so the latitude, changes with every question.
+  const CLOUD = 16; // degrees; hides the pole but never the Dipper's pointers or Cassiopeia
+  const covered = (q, v) => !!q.cloud && Sky.angle(v, Sky.eqVec(q.cloud[0], q.cloud[1])) < CLOUD;
+  function guidesUp(lat, lst) { // can north be found without Polaris?
+    const m = Sky.skyMatrix(lat, lst), alt = (v) => Sky.altAzOf(Sky.toLocal(m, v)).alt;
+    return Math.min(alt(star.Dubhe.v), alt(star.Merak.v)) > 12 || alt(con.Cas.mid) > 20;
+  }
+  function fixQuestion(kind, id, stage, rnd) {
+    const between = (a, b) => (rnd() < 0.5 ? -1 : 1) * (a + rnd() * (b - a));
+    const q = { kind, mode: kind, id, stage, place: id };
+    if (kind === "south") {
+      const all = Object.keys(L.PLACES), dec = star[id].dec;
+      const ok = all.filter((p) => { const za = L.PLACES[p] - dec; return za > 8 && za < 72; });
+      q.place = ok[Math.floor(rnd() * ok.length)];
+    }
+    q.lat = L.PLACES[q.place];
+    if (kind === "north") {
+      q.target = stage === 1 ? [0, 90, 180, 270][Math.floor(rnd() * 4)] : 0;
+      q.tol = stage === 0 ? 5 : 10;
+      if (stage === 2) q.cloud = [rnd() * 360, 82 + rnd() * 8];
+    }
+    if (kind === "south") q.cloud = [0, 90];
+    do q.lst = kind === "south" ? Sky.mod(star[id].ra, 360) : Math.floor(rnd() * 360); while (kind === "north" && !guidesUp(q.lat, q.lst));
+    q.view = { az: Sky.mod(kind === "north" ? between(70, 180) : kind === "polaris" ? between(25, 80) : 180 + between(12, 35), 360), alt: kind === "north" ? 20 : 38, fov: 95 };
+    return q;
+  }
+  // How far off an answer is, in degrees, and whether that is close enough.
+  const LAT_TOL = 2;
+  const miss = (q, given) => Math.abs(q.kind === "north" ? Sky.turnTo(q.target, given) : given - q.lat);
+  const correct = (q, given) => (isFix(q.kind) ? miss(q, given) <= (q.tol || LAT_TOL) : given === q.id);
+  const sighted = (q) => (q.kind === "south" ? q.id : "Polaris");
+  const zenithAngle = (q, name) => Math.round((90 - Sky.altAz(star[name].ra, star[name].dec, q.lat, q.lst).alt) * 10) / 10;
+
+  const opens = (id) => L.LEVELS.filter((l, i) => (l.after || (i && L.LEVELS[i - 1].id)) === id);
+  const isOpen = (i, best) => i === 0 || (best[L.LEVELS[i].after || L.LEVELS[i - 1].id] || 0) >= PASS;
+
   function buildRound(level, misses = {}, rnd = Math.random) {
     return sequence(level.items, misses, ROUND, rnd).map((id, i) => {
+      if (isFix(level.kind)) return fixQuestion(level.kind, id, stageOf(i), rnd);
       const stage = stageOf(i), times = goodTimes(level.kind, id);
       const mode = level.kind === "hop" ? "hop" : rnd() < 0.5 ? "find" : "name";
       const q = { kind: level.kind, mode, id, stage, lst: times[Math.floor(rnd() * times.length)],
@@ -87,14 +125,15 @@
 
   function points({ right, seconds, streak, hint, mode }) {
     if (!right) return 0;
-    const limit = mode === "hop" ? 30 : 15;
+    const limit = isFix(mode) ? 60 : mode === "hop" ? 30 : 15;
     const speed = Math.round(50 * Sky.clamp(1 - seconds / limit, 0, 1));
     return 100 + speed + 10 * Sky.clamp(streak - 1, 0, 5) - (hint ? 40 : 0);
   }
   const starsFor = (right) => (right >= ROUND ? 3 : right > PASS ? 2 : right >= PASS ? 1 : 0);
 
   const api = { LATITUDE, MIN_ALT, ROUND, PASS, star, con, hop, mustSee, goodTimes, nameOf, choices,
-    sequence, stageOf, buildRound, points, starsFor };
+    sequence, stageOf, buildRound, points, starsFor,
+    isFix, covered, CLOUD, guidesUp, miss, correct, sighted, zenithAngle, opens, isOpen };
   if (node) module.exports = api;
   else root.Quiz = api;
 })(this);

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Star Nav</title>
-<meta name="claude:search" content="A star identification game set in a realistic night sky. The player drags to look around, taps constellations and navigation stars, names highlighted ones and hops from star to star across seven unlocking levels. Shaded classical illustrations appear over answered constellations. Early levels show azimuth and zenith angle, and a dashed line follows the Sun. Dark sea horizon, pale stars and coral markers. Also: constellation quiz, planetarium, celestial navigation trainer.">
+<meta name="claude:search" content="A star identification game set in a realistic night sky. The player drags to look around, taps constellations and navigation stars, names highlighted ones and hops from star to star across seven unlocking levels, then three more teach finding north and measuring latitude. Shaded classical illustrations appear over answered constellations. Early levels show azimuth and zenith angle, and a dashed line follows the Sun. Dark sea horizon, pale stars and coral markers. Also: constellation quiz, planetarium, celestial navigation trainer.">
 <style>
   :root { color-scheme: dark; --ink: #ecf2e8; --dim: #a9c0ba; --deep: #06191d; --panel: #0b272c; --line: #28505280;
     --coral: #ff7d62; --mint: #a5ecc0; --serif: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif; }
@@ -61,6 +61,11 @@
   #choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   #choices button { min-height: 54px; }
   #choices button:disabled { opacity: .4; }
+  #mark, #submit { width: 100%; }
+  #dial label { display: block; text-align: center; } #dial output { font: 600 26px var(--serif); margin-left: 6px; }
+  #dial div { display: grid; grid-template-columns: 48px minmax(0, 1fr) 48px; gap: 12px; align-items: center; margin: 6px 0 12px; }
+  #dial div button { padding: 0; font-size: 22px; } #lat { width: 100%; height: 44px; margin: 0; accent-color: var(--coral); }
+  #levels h2 { font-size: 26px; margin: 22px 0 4px; } #levels h2:first-child { margin-top: 10px; }
   #hint { display: block; margin: 10px auto 0; background: #0b272ce6; }
   #verdict { font-size: 22px; } #verdict.good { color: var(--mint); } #verdict.bad { color: var(--coral); }
   #note { margin: 6px 0 14px; }
@@ -87,7 +92,7 @@
 
 <main id="home">
   <header><h1>Star Nav</h1><p>Learn the northern sky the way navigators use it, one figure at a time.</p></header>
-  <div id="levels"><ol id="levelList"></ol>
+  <div id="levels"><div id="levelList"></div>
     <div class="row"><button id="explore">Explore the sky</button><button id="reset">Reset progress</button></div>
     <p id="credit">Illustrations by <a href="http://www.johanmeuris.eu/">Johan Meuris</a> for Stellarium, <a href="https://artlibre.org/licence/lal/en/">Free Art License</a>. Star data from <a href="https://github.com/ofrohn/d3-celestial">d3-celestial</a>.</p>
   </div>
@@ -99,7 +104,11 @@
     <h2 id="prompt" aria-live="polite"></h2><p id="sub" aria-live="polite"></p><p id="facing" hidden></p>
   </div>
   <div id="bottom">
-    <div id="ask"><div id="choices"></div><button id="hint">Hint, −40 points</button></div>
+    <div id="ask"><div id="choices"></div>
+      <button id="mark" class="main" hidden></button>
+      <div id="dial" class="sheet" hidden><label for="lat">Latitude <output id="latOut" for="lat"></output></label>
+        <div><button id="less" aria-label="One degree less">−</button><input id="lat" type="range" min="0" max="90" step="1"><button id="more" aria-label="One degree more">+</button></div>
+        <button id="submit" class="main">Submit latitude</button></div><button id="hint">Hint, −40 points</button></div>
     <div id="feedback" class="sheet" aria-live="polite"><h3 id="verdict"></h3><p id="note"></p><button id="next" class="main">Next</button></div>
     <div id="info" class="sheet"><h2 id="infoName"></h2><p id="infoText"></p>
       <label id="turnRow"><span>Time of year: <b id="date"></b></span><input id="turn" type="range" min="0" max="364" step="1"></label></div>

@@ -95,6 +95,13 @@
       note: "Vega, Deneb and Altair are all navigation stars and share the sky for much of the year." },
   ];
 
+  // Real places, so every latitude answer means somewhere. Degrees north.
+  const PLACES = { "Mexico City": 19.4, Honolulu: 21.3, Havana: 23.1, Miami: 25.8, Delhi: 28.6, Cairo: 30.0, "Los Angeles": 34.1,
+    Tokyo: 35.7, Athens: 38.0, Denver: 39.7, "New York": 40.7, Rome: 41.9, Toronto: 43.7, Seattle: 47.6, Paris: 48.9,
+    London: 51.5, Berlin: 52.5, Edinburgh: 56.0, Stockholm: 59.3 };
+  // Bright stars that cross the south side of the sky from every place above.
+  const SOUTHERN = ["Sirius", "Rigel", "Betelgeuse", "Aldebaran", "Procyon", "Regulus", "Spica", "Arcturus", "Altair", "Antares"];
+
   const CON_1 = ["UMa", "UMi", "Cas", "Ori", "Cyg"];
   const LEVELS = [
     { id: "signposts", name: "Signposts", kind: "con", items: CON_1, blurb: "Five figures that lead to everything else" },
@@ -104,9 +111,12 @@
     { id: "keystars", name: "Key stars", kind: "star", items: ["Polaris", "Dubhe", "Sirius", "Capella", "Vega", "Arcturus", "Rigel", "Betelgeuse", "Aldebaran", "Spica", "Altair", "Deneb"], blurb: "Twelve stars to know on sight" },
     { id: "hopping", name: "Star-hopping", kind: "hop", items: HOPS.map((h) => h.id), blurb: "Travel from what you know to what you need" },
     { id: "navigator", name: "The navigator's list", kind: "star", items: Object.keys(STARS), blurb: "Polaris and 40 almanac stars" },
+    { id: "north", name: "Find north", kind: "north", items: Object.keys(PLACES), after: "keystars", blurb: "Take a true heading from the stars, no compass" },
+    { id: "polaris", name: "Latitude from Polaris", kind: "polaris", items: Object.keys(PLACES), after: "north", blurb: "One measurement tells how far north you are" },
+    { id: "south", name: "Latitude from the south", kind: "south", items: SOUTHERN, after: "polaris", blurb: "When cloud hides Polaris, use a star due south" },
   ];
 
-  const api = { CONSTELLATIONS, STARS, TOO_FAR_SOUTH, HOPS, LEVELS };
+  const api = { CONSTELLATIONS, STARS, TOO_FAR_SOUTH, HOPS, PLACES, SOUTHERN, LEVELS };
   if (typeof module !== "undefined") module.exports = api;
   else root.Levels = api;
 })(this);

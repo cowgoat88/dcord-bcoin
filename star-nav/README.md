@@ -11,6 +11,9 @@ network connection is needed.
   hop between stars in order.
 - Eight correct answers open the next level. Nine earn two stars, ten earn three.
 - Figure lines fade and then disappear as a round goes on.
+- Position levels open after "Key stars". Each question is set at a real city's latitude:
+  mark true north (or east, south, west) without a compass, take latitude from Polaris, then
+  take it from a star due south when cloud hides Polaris. Latitude within 2° counts.
 - Missed targets return more often. Progress is kept in the browser's localStorage.
 - After each constellation answer, a picture of it appears over its stars.
 - Constellation levels and Explore show orientation aids: an azimuth scale on the horizon
@@ -22,7 +25,7 @@ network connection is needed.
 - "Explore the sky" has no scoring. Tap anything to see its name, azimuth and zenith angle,
   and slide through the year to see the stars and the Sun's path change.
 
-The sky is computed for 40° N at 10 pm local solar time, so the stars on view fix the date. Every target is at least 20° above the horizon when asked.
+Outside the position levels, the sky is computed for 40° N at 10 pm local solar time, so the stars on view fix the date. Every target is at least 20° above the horizon when asked.
 
 ## Files
 
@@ -42,11 +45,9 @@ The sky is computed for 40° N at 10 pm local solar time, so the stars on view f
 
 ## Roadmap
 
-1. Direction: find north from Polaris, then with Polaris hidden.
-2. Latitude: from the height of Polaris, then from a star crossing due south.
-3. Zenith and angles: sextant-style sights; two or three cross at your position.
-4. Longitude: compare the local sky with a Greenwich chronometer. One hour is 15°.
-5. Voyage: plot a course over several nights.
+1. Longitude: compare the local sky with a Greenwich chronometer. One hour is 15°.
+2. Two- and three-star fix: each zenith angle draws a circle on the globe; they cross at your position.
+3. Where am I? An unknown sky and a Greenwich clock, no aids, scored by miss distance.
 
 ## Known simplifications
 

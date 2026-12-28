@@ -53,8 +53,8 @@ test("the navigation list is complete: 40 used plus 17 too far south", () => {
 
 test("every target exists, has a note, and climbs to 20 degrees", () => {
   for (const l of L.LEVELS) for (const id of l.items) {
-    assert.ok({ con: L.CONSTELLATIONS, star: L.STARS, hop: Q.hop }[l.kind][id], id);
-    assert.ok(Q.goodTimes(l.kind, id).length > 0, id);
+    assert.ok({ con: L.CONSTELLATIONS, star: L.STARS, hop: Q.hop, north: L.PLACES, polaris: L.PLACES, south: Q.star }[l.kind][id], id);
+    if (!Q.isFix(l.kind)) assert.ok(Q.goodTimes(l.kind, id).length > 0, id);
   }
 });
 
@@ -65,6 +65,7 @@ test("rounds are well formed", () => {
     assert.equal(new Set(r.map((q) => q.id)).size, Math.min(10, l.items.length));
     r.forEach((q, i) => {
       if (i) assert.notEqual(q.id, r[i - 1].id);
+      if (Q.isFix(q.kind)) return;
       const m = S.skyMatrix(40, q.lst);
       for (const v of Q.mustSee(q.kind, q.id)) assert.ok(S.altAzOf(S.toLocal(m, v)).alt >= 20);
       if (q.mode === "name") {
@@ -114,6 +115,37 @@ test("every constellation in the levels has a picture pinned to its own stars", 
     assert.ok(c[0] * o[0] + c[1] * o[1] + c[2] * o[2] > 0, id + " is mirrored");
     assert.ok(L.CONSTELLATIONS[id].means);
   }
+});
+
+const rounds = (id) => { const l = L.LEVELS.find((x) => x.id === id), out = []; for (let s = 1; s < 80; s++) out.push(...Q.buildRound(l, {}, rng(s * 7919))); return out; };
+
+test("north: marks are judged across the 0/360 seam, and guides are always usable", () => {
+  for (const q of rounds("north")) {
+    assert.ok(Q.correct(q, S.mod(q.target - 4.9, 360))); assert.ok(Q.correct(q, q.target + 4.9)); assert.ok(!Q.correct(q, S.mod(q.target - 11, 360)));
+    assert.ok(Q.guidesUp(q.lat, q.lst));
+    const pole = Q.star.Polaris.v;
+    assert.equal(Q.covered(q, pole), q.stage === 2);
+    for (const v of [Q.star.Dubhe.v, Q.star.Merak.v, ...Q.con.Cas.pts]) assert.ok(!Q.covered(q, v), "cloud must spare the guides");
+    if (q.stage === 0) assert.ok(Math.abs(S.turnTo(0, S.altAz(Q.star.Polaris.ra, Q.star.Polaris.dec, q.lat, q.lst).az)) < 2);
+  }
+});
+
+test("the taught latitude formulas give a correct answer every time", () => {
+  for (const q of rounds("polaris")) assert.ok(Q.correct(q, Math.round(90 - Q.zenithAngle(q, "Polaris"))), q.place);
+  for (const q of rounds("south")) {
+    const s = Q.star[q.id], h = S.altAz(s.ra, s.dec, q.lat, q.lst);
+    near(h.az, 180, 1e-6); assert.ok(h.alt > 15 && h.alt < 83);
+    near(Q.zenithAngle(q, q.id) + s.dec, q.lat, 0.11);
+    assert.ok(Q.correct(q, Math.round(Q.zenithAngle(q, q.id) + s.dec)));
+    assert.ok(!Q.covered(q, s.v) && Q.covered(q, Q.star.Polaris.v));
+  }
+});
+
+test("position levels open after Key stars, and old progress still counts", () => {
+  const i = (id) => L.LEVELS.findIndex((l) => l.id === id);
+  assert.ok(Q.isOpen(i("north"), { keystars: 8 })); assert.ok(!Q.isOpen(i("north"), { navigator: 10 }));
+  assert.ok(!Q.isOpen(i("polaris"), { keystars: 10 })); assert.ok(Q.isOpen(i("hopping"), { keystars: 8 }));
+  assert.deepEqual(Q.opens("keystars").map((l) => l.id), ["hopping", "north"]);
 });
 
 test("scoring", () => {

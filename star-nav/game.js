@@ -16,10 +16,11 @@
     if (s && s.best && s.misses) saved = s;
   } catch (e) { /* storage unavailable: play without saving */ }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch (e) { /* as above */ } };
-  const unlocked = (i) => i === 0 || (saved.best[L.LEVELS[i - 1].id] || 0) >= Q.PASS;
+  const unlocked = (i) => Q.isOpen(i, saved.best);
 
   // ---------- Sky state ----------
   const view = { az: 340, alt: 40, fov: 90 };
+  let lat = Q.LATITUDE; // changes only in the position levels
   let W = 0, H = 0, lst = 160, mode = "home"; // home | round | explore
   let glide = null, dirty = true, marks = [], picked = null;
   let R = null; // current round, plain data
@@ -62,7 +63,7 @@
 
   // ---------- Drawing ----------
   let cam, mat;
-  function aim() { cam = S.camera(view, W, H); mat = S.skyMatrix(Q.LATITUDE, lst); }
+  function aim() { cam = S.camera(view, W, H); mat = S.skyMatrix(lat, lst); }
   const at = (v) => S.project(cam, S.toLocal(mat, v));
   const up = (v) => S.toLocal(mat, v)[2] > -0.01;
 
@@ -165,6 +166,29 @@
     const d = new Date(2023, 0, 1 + day), n = d.getDate();
     return (n <= 10 ? "early " : n <= 20 ? "mid-" : "late ") + d.toLocaleString("en", { month: "long" });
   }
+  // The position question on screen, and whether it is still unanswered.
+  const fix = () => (mode === "round" && R && R.qs[R.i] && Q.isFix(R.qs[R.i].kind) ? R.qs[R.i] : null);
+  const open = () => !!R && !R.answer;
+  const cloudy = (v) => { const q = fix(); return !!q && open() && Q.covered(q, v); };
+  const sunny = () => mode !== "home" && !fix();
+  const lettered = () => mode !== "home" && !(fix() && open() && fix().kind !== "south");
+  const puff = sprite("52,84,88", 1);
+  function drawCloud() {
+    const q = fix(); if (!q || !q.cloud || !open()) return;
+    const c = S.toLocal(mat, S.eqVec(q.cloud[0], q.cloud[1])), h = S.altAzOf(c), r = Q.CLOUD;
+    const cloud = (x, y, size, a) => { // offsets in degrees around the middle
+      const e = S.clamp(h.alt + y, -89, 89), p = S.project(cam, S.localOf(h.az + x / Math.max(0.2, Math.cos(e * S.D)), e)); if (!p) return;
+      const s = size * S.D * cam.s; ctx.globalAlpha = a; ctx.drawImage(puff, p[0] - s, p[1] - s, 2 * s, 2 * s);
+    };
+    for (let i = 0; i < 60; i++) { const d = r * Math.sqrt(i / 60), t = i * 2.4; cloud(d * Math.cos(t), d * Math.sin(t), 7 + 3 * Math.sin(i * 1.9), 0.75); }
+    ctx.globalAlpha = 1;
+  }
+  function drawSight() { // vertical line through the center of the view, for marking a heading
+    const q = fix(); if (!q || q.kind !== "north" || !open()) return;
+    const foot = S.project(cam, S.localOf(view.az, 0));
+    ctx.strokeStyle = CORAL; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(W / 2, 150); ctx.lineTo(W / 2, Math.min(H, foot[1])); ctx.stroke();
+  }
+
   function drawSun() {
     const t = sunNow().track;
     ctx.strokeStyle = SUN + "a6"; ctx.lineWidth = 2; ctx.setLineDash([9, 9]); ctx.beginPath();
@@ -223,7 +247,7 @@
       if (p[0] > -r && p[0] < W + r && p[1] > -r && p[1] < H + r) ctx.drawImage(haze, p[0] - r, p[1] - r, r * 2, r * 2);
     }
 
-    if (mode !== "home") drawSun();
+    if (sunny()) drawSun();
     const aids = guided();
     if (aids) drawGuides();
     for (const m of marks) if (m.type === "art") drawArt(m, now);
@@ -236,7 +260,7 @@
 
     const zoom = S.clamp(Math.sqrt(90 / view.fov), 0.85, 1.7);
     for (const s of stars) {
-      if (!up(s.v)) continue;
+      if (!up(s.v) || cloudy(s.v)) continue;
       const p = at(s.v);
       if (!p || p[0] < -20 || p[0] > W + 20 || p[1] < -20 || p[1] > H + 20) continue;
       const r = s.r * zoom;
@@ -245,9 +269,11 @@
       ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 7); ctx.fill();
     }
     ctx.globalAlpha = 1;
+    drawCloud();
 
     drawSea();
-    if (mode !== "home") labelSun();
+    if (sunny()) labelSun();
+    drawSight();
     if (aids) labelGuides();
     if (aids) sayFacing();
     drawMarks(now);
@@ -273,14 +299,16 @@
       if (a && b && a[0] > -50 && a[0] < W + 50) { ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); }
     }
     ctx.stroke();
-    if (guided()) for (let a = 0; a < 360; a += 10) {
+    const bare = fix() && fix().kind === "north" && open(); // unnumbered ticks
+    if (guided() || (fix() && fix().kind === "north")) for (let a = 0; a < 360; a += 10) {
       const p = S.project(cam, S.localOf(a, 0)); if (!p || p[0] < -30 || p[0] > W + 30) continue;
       ctx.strokeStyle = INK; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(p[0], p[1] + 7); ctx.stroke();
-      label(a + "°", p[0], p[1] + 21, "#c9d8d2", 13);
+      if (!bare) label(a + "°", p[0], p[1] + 21, "#c9d8d2", 13);
     }
-    if (mode !== "home") POINTS.forEach((t, i) => {
+    const numbered = guided() || (fix() && fix().kind === "north");
+    if (lettered()) POINTS.forEach((t, i) => {
       const p = S.project(cam, S.localOf(i * 45, 0));
-      if (p && p[0] > -30 && p[0] < W + 30) label(t, p[0], p[1] + (guided() ? 43 : 24), i % 2 ? "#a9c0ba" : INK, i % 2 ? 14 : 20, true);
+      if (p && p[0] > -30 && p[0] < W + 30) label(t, p[0], p[1] + (numbered ? 43 : 24), i % 2 ? "#a9c0ba" : INK, i % 2 ? 14 : 20, true);
     });
   }
 
@@ -290,7 +318,7 @@
       if (m.type === "star") {
         const p = at(Q.star[m.id].v); if (!p) continue;
         ring(p, 15 + (m.pulse ? pulse : 0), m.color, 2.5);
-        if (m.label) label(m.id, p[0], p[1] - 24, m.color, 16);
+        if (m.label || m.text) label(m.text || m.id, p[0], p[1] - 24, m.color, 16);
       } else if (m.type === "dots") {
         for (const v of Q.con[m.id].pts) { const p = at(v); if (p) ring(p, 9 + pulse / 2, m.color, 2); }
       } else if (m.type === "figure" && m.label) {
@@ -298,6 +326,10 @@
         const pts = c.pts.map(at).filter(Boolean), means = (L.CONSTELLATIONS[m.id] || {}).means;
         const y = m.art ? Math.max(136, Math.min(...art[m.id].rim.map(at).filter(Boolean).map((q) => q[1])) - 14) : Math.max(...pts.map((q) => q[1])) + 24;
         label(c.name + (means ? ", " + means : ""), p[0], y, m.color, 20, true);
+      } else if (m.type === "heading") {
+        ctx.strokeStyle = m.color; ctx.lineWidth = 2.5; ctx.beginPath(); let pen = false, tip = null;
+        for (let a = 0; a <= m.top; a += 3) { const p = S.project(cam, S.localOf(m.az, a)); if (p) { if (pen) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]); tip = p; } pen = !!p; }
+        ctx.stroke(); if (tip) label(m.text, tip[0], tip[1] - 10, m.color, 16);
       } else if (m.type === "area") {
         const p = at(m.v); if (p) ring(p, m.deg * S.D * cam.s, MINT, 2, [8, 8]);
       } else if (m.type === "path") {
@@ -316,12 +348,15 @@
   }
 
   // ---------- Camera moves ----------
-  const lookAt = (v) => S.altAzOf(S.toLocal(S.skyMatrix(Q.LATITUDE, lst), v));
+  const lookAt = (v) => S.altAzOf(S.toLocal(S.skyMatrix(lat, lst), v));
   // "lift" raises the target on screen by a share of the height, clear of the bottom sheet.
   function glideTo(v, fov, lift = 0) {
     const s = Math.max(W, H) / (4 * Math.tan(((fov || view.fov) * S.D) / 4));
-    const h = lookAt(v), alt = S.clamp(h.alt - (lift * H) / s / S.D, 5, 84);
-    const to = { az: view.az + S.mod(h.az - view.az + 180, 360) - 180, alt, fov: fov || view.fov };
+    const h = lookAt(v);
+    glideView(h.az, S.clamp(h.alt - (lift * H) / s / S.D, 5, 84), fov || view.fov);
+  }
+  function glideView(az, alt, fov) {
+    const to = { az: view.az + S.turnTo(view.az, az), alt, fov };
     if (calm) { Object.assign(view, to); dirty = true; return; }
     glide = { from: { ...view }, to, t0: performance.now(), ms: 650 };
   }
@@ -398,7 +433,7 @@
     aim();
     let best = null, bd = 28;
     for (const s of list) {
-      if (!up(s.v)) continue;
+      if (!up(s.v) || cloudy(s.v)) continue;
       const p = at(s.v); if (!p) continue;
       const d = Math.hypot(p[0] - x, p[1] - y);
       if (s.name === want && d < 16) return s;
@@ -426,6 +461,11 @@
     if (mode === "explore") return inspect(x, y);
     if (mode !== "round" || R.answer) return;
     const q = R.qs[R.i];
+    if (Q.isFix(q.kind)) {
+      const s = q.kind !== "north" && starAt(x, y, bright);
+      if (s) { R.sight = s.name; showSight(); }
+      return;
+    }
     if (q.mode === "find" && q.kind === "con") {
       const id = figureAt(x, y, q.id);
       if (id) answer(id); else $("sub").textContent = "No figure there. Tap on or beside its stars.";
@@ -451,7 +491,7 @@
   // ---------- Rounds ----------
   const show = (id, on) => { $(id).hidden = !on; };
   function setMode(m) {
-    mode = m; marks = []; picked = null; glide = null; dirty = true;
+    mode = m; lat = Q.LATITUDE; marks = []; picked = null; glide = null; dirty = true;
     show("home", m === "home"); show("round", m !== "home"); show("done", false);
     show("ask", m === "round"); show("feedback", false); show("info", m === "explore"); show("facing", m === "explore");
     show("dots", m === "round"); show("score", m === "round");
@@ -469,14 +509,86 @@
   function nextQuestion() {
     R.i++;
     if (R.i >= R.qs.length) return finish();
-    Object.assign(R, { answer: null, hint: false, hopped: 0, t0: Date.now() });
-    const q = R.qs[R.i], area = targetArea(q);
+    Object.assign(R, { answer: null, hint: false, hopped: 0, sight: null, t0: Date.now() });
+    const q = R.qs[R.i];
+    if (Q.isFix(q.kind)) { lat = q.lat; lst = q.lst; glide = null; Object.assign(view, q.view); return showFix(); }
+    const area = targetArea(q);
     lst = q.lst; glide = null;
     const h = lookAt(area.mid);
     Object.assign(view, q.mode === "find"
       ? { az: h.az + q.turn / Math.max(0.35, Math.cos(h.alt * S.D)), alt: S.clamp(h.alt + q.tilt, 15, 80), fov: 95 }
       : { az: h.az, alt: S.clamp(h.alt, 12, 84), fov: q.mode === "hop" ? fitFov(area.radius) : S.clamp(fitFov(area.radius), 80, 115) });
     showQuestion();
+  }
+
+  // ---- Position questions
+  const HEADING = { 0: "north", 90: "east", 180: "south", 270: "west" };
+  const deg1 = (x) => x.toFixed(1) + "°";
+  const signed = (dec) => `${dec < 0 ? "−" : "+"} ${Math.abs(dec).toFixed(1)}`;
+  function showFix() {
+    const q = R.qs[R.i], north = q.kind === "north", dec = q.kind === "south" && Q.star[q.id].dec;
+    marks = [];
+    $("prompt").textContent = north ? `Mark true ${HEADING[q.target]}` : q.kind === "south" ? `${q.id} is due south. What is your latitude?` : "What is your latitude?";
+    $("sub").textContent = north
+      ? [`Polaris stands over true north. Put the line on it. Within ${q.tol}° counts.`, `Horizon ticks are 10° apart. Within ${q.tol}° counts.`, `Cloud hides Polaris. Use the Dipper's pointers or Cassiopeia. Within ${q.tol}° counts.`][q.stage]
+      : q.kind === "polaris"
+        ? ["Tap Polaris to measure it. Latitude is 90° minus its zenith angle.", "Tap Polaris to measure its zenith angle.", "Find Polaris and measure it."][q.stage]
+        : `Almanac: its declination is ${deg1(Math.abs(dec))} ${dec < 0 ? "south" : "north"}.` + (q.stage ? "" : ` Latitude is its zenith angle ${signed(dec)}°.`);
+    if (q.kind !== "north" && !q.stage) marks.push({ type: "star", id: Q.sighted(q), color: CORAL, pulse: true });
+    $("choices").replaceChildren();
+    show("mark", north); $("mark").textContent = `Mark true ${HEADING[q.target]}`;
+    show("dial", !north); setLat(45);
+    $("hint").disabled = false; $("hint").textContent = "Hint, −40 points";
+    show("ask", true); show("feedback", false); show("facing", !north);
+    if (!north) showSight();
+    drawDots(); dirty = true;
+  }
+  function setLat(v) { $("lat").value = v; $("latOut").textContent = $("lat").value + "° N"; }
+  function showSight() {
+    const q = R.qs[R.i];
+    $("facing").textContent = R.sight ? `Zenith angle ${deg1(Q.zenithAngle(q, R.sight))}` : q.kind === "south" ? "Tap a star to measure its zenith angle" : "";
+    marks = marks.filter((m) => m.type !== "star" || m.pulse);
+    if (R.sight) marks = [{ type: "star", id: R.sight, color: MINT, text: deg1(Q.zenithAngle(q, R.sight)) }];
+    dirty = true;
+  }
+  function hintFix(q) {
+    if (q.kind === "north") {
+      marks.push({ type: "figure", id: "UMa", color: MINT, label: true }, { type: "figure", id: "Cas", color: MINT, label: true });
+      if (Math.min(...["Merak", "Dubhe"].map((n) => lookAt(Q.star[n].v).alt)) > 5) marks.push({ type: "path", ids: ["Merak", "Dubhe", "Polaris"], color: MINT });
+      const dip = Q.con.UMa.mid, cas = Q.con.Cas.mid;
+      glideTo(lookAt(dip).alt > lookAt(cas).alt ? dip : cas);
+    } else {
+      R.sight = Q.sighted(q); showSight(); glideTo(Q.star[R.sight].v);
+      $("sub").textContent = q.kind === "polaris" ? "Latitude is 90° minus this zenith angle." : `Latitude is this zenith angle ${signed(Q.star[q.id].dec)}°.`;
+    }
+  }
+  function working(q) {
+    if (q.kind === "north") return q.stage === 2 ? "Merak and Dubhe point to Polaris. From Cassiopeia, the open side of the W faces it."
+      : q.target ? `Face Polaris, then turn ${q.target === 270 ? "90° left" : q.target === 90 ? "90° right" : "right around, 180°"}.` : "The point on the horizon straight below Polaris is true north.";
+    const za = Q.zenithAngle(q, Q.sighted(q));
+    if (q.kind === "polaris") {
+      const got = (90 - za).toFixed(1), gap = Math.abs(got - q.lat) >= 0.15;
+      return `Polaris: 90\u00a0−\u00a0${za.toFixed(1)}\u00a0=\u00a0${got}°\u00a0N. ${q.place} is at ${q.lat.toFixed(1)}°\u00a0N.${gap ? " The gap is Polaris circling just off the true pole." : ""}`;
+    }
+    return `${q.id}: ${`${za.toFixed(1)} ${signed(Q.star[q.id].dec)} = ${q.lat.toFixed(1)}° N`.replace(/ /g, "\u00a0")}, the latitude of ${q.place}.`;
+  }
+  function revealFix(q, given, right) {
+    const off = Math.round(Q.miss(q, given));
+    marks = [];
+    if (q.kind === "north") {
+      if (off) marks.push({ type: "heading", az: given, top: 24, color: CORAL, text: "Your mark" });
+      marks.push({ type: "heading", az: q.target, top: q.target ? 36 : Math.max(9, lookAt(Q.star.Polaris.v).alt - 3), color: MINT, text: q.target ? `True ${HEADING[q.target]}` : "" });
+      if (!q.target) marks.push({ type: "star", id: "Polaris", color: MINT, label: true });
+      glideView(q.target, S.clamp(q.target ? 12 : q.lat * 0.4, 12, 22), 100);
+    } else {
+      const id = Q.sighted(q);
+      if (R.sight && R.sight !== id) marks.push({ type: "star", id: R.sight, color: CORAL, label: true });
+      marks.push({ type: "star", id, color: MINT, label: true });
+      glideTo(Q.star[id].v, 90, 0.06);
+    }
+    const size = q.kind === "north" ? `${off}° off` : `${off}° off, about ${off * 60} nautical miles`;
+    const wrongStar = !right && R.sight && R.sight !== Q.sighted(q) ? `You measured ${R.sight}. ` : "";
+    return { verdict: size, note: (right && off ? `${size}. ` : "") + wrongStar + working(q) };
   }
 
   function showQuestion() {
@@ -498,7 +610,7 @@
       const b = document.createElement("button"); b.textContent = Q.nameOf(q.kind, c); b.dataset.id = c;
       b.onclick = () => answer(c); return b;
     }));
-    $("hint").disabled = false; $("hint").textContent = "Hint, −40 points";
+    $("hint").disabled = false; $("hint").textContent = "Hint, −40 points"; show("mark", false); show("dial", false);
     show("ask", true); show("feedback", false); show("facing", guided()); sayFacing(); drawDots(); dirty = true;
   }
 
@@ -511,7 +623,8 @@
     const q = R.qs[R.i];
     if (R.answer || (R.hint && q.mode !== "hop")) return;
     R.hint = true;
-    if (q.mode === "name") {
+    if (Q.isFix(q.kind)) hintFix(q);
+    else if (q.mode === "name") {
       const wrong = [...$("choices").children].filter((b) => b.dataset.id !== q.id);
       wrong.sort(() => Math.random() - 0.5).slice(0, 2).forEach((b) => { b.disabled = true; });
     } else {
@@ -532,11 +645,12 @@
 
   function answer(given) {
     if (R.answer) return;
-    const q = R.qs[R.i], right = given === q.id, area = targetArea(q);
+    const q = R.qs[R.i], right = Q.correct(q, given), fixing = Q.isFix(q.kind);
     R.streak = right ? R.streak + 1 : 0;
     const pts = Q.points({ right, seconds: (Date.now() - R.t0) / 1000, streak: R.streak, hint: R.hint, mode: q.mode });
-    R.score += pts; R.results.push(right); R.answer = given;
-    const m = saved.misses[q.id] || 0;
+    R.score += pts; R.results.push(right); R.answer = { given };
+    if (fixing) return showFeedback(right, pts, revealFix(q, given, right));
+    const area = targetArea(q), m = saved.misses[q.id] || 0;
     saved.misses[q.id] = right ? Math.max(0, m - 1) : Math.min(4, m + 1); save();
 
     const name = Q.nameOf(q.kind, q.id), path = q.kind === "hop" && Q.hop[q.id].path;
@@ -549,15 +663,19 @@
     else if (q.kind === "star") marks.push({ type: "star", id: q.id, color: MINT, label: true });
     else marks.push({ type: "path", ids: path, color: MINT }, ...path.map((n) => ({ type: "star", id: n, color: MINT, label: true })));
 
-    $("verdict").className = right ? "good" : "bad";
-    $("verdict").textContent = right ? `Correct, +${pts}${R.streak > 1 ? `. ${R.streak} in a row` : ""}`
-      : q.mode === "name" ? `Not ${Q.nameOf(q.kind, given)}. This is ${name}`
+    const verdict = q.mode === "name" ? `Not ${Q.nameOf(q.kind, given)}. This is ${name}`
       : q.kind === "hop" ? `That was ${given}` : `That was ${Q.nameOf(q.kind, given)}. ${name} is marked in green`;
-    $("note").textContent = noteFor(q) + (q.kind === "con" ? ` Now at azimuth ${bearing(lookAt(area.mid))}.` : "");
+    const note = noteFor(q) + (q.kind === "con" ? ` Now at azimuth ${bearing(lookAt(area.mid))}.` : "");
+    if (q.kind === "con") reveal(q.id); else glideTo(area.mid, fitFov(area.radius));
+    showFeedback(right, pts, { verdict, note });
+  }
+  function showFeedback(right, pts, { verdict, note }) {
+    $("verdict").className = right ? "good" : "bad";
+    $("verdict").textContent = right ? `Correct, +${pts}${R.streak > 1 ? `. ${R.streak} in a row` : ""}` : verdict;
+    $("note").textContent = note;
     $("next").textContent = R.i === R.qs.length - 1 ? "See results" : "Next";
     $("sub").textContent = "";
     show("ask", false); show("feedback", true); show("facing", false); drawDots();
-    if (q.kind === "con") reveal(q.id); else glideTo(area.mid, fitFov(area.radius));
     dirty = true;
     $("next").focus({ preventScroll: true });
   }
@@ -569,22 +687,22 @@
   function finish() {
     const lv = L.LEVELS[R.level], right = R.results.filter(Boolean).length, passed = right >= Q.PASS;
     saved.best[lv.id] = Math.max(saved.best[lv.id] || 0, right); save();
-    const next = L.LEVELS[R.level + 1];
+    const opened = Q.opens(lv.id), next = opened[0];
     marks = []; dirty = true; R.answer = "done";
     show("done", true); show("feedback", false); show("ask", false);
     $("doneTitle").textContent = passed ? `${lv.name} complete` : `${right} of ${Q.ROUND} correct`;
     $("donePips").innerHTML = pips(Q.starsFor(right));
     $("doneText").textContent = passed
-      ? `${right} of ${Q.ROUND} correct, ${R.score} points.${next ? ` ${next.name} is open.` : " That was the last level."}`
-      : `${R.score} points. ${Q.PASS} correct answers open the next level.`;
-    const ids = [...new Set(R.qs.filter((_, i) => !R.results[i]).map((q) => q.id))];
+      ? `${right} of ${Q.ROUND} correct, ${R.score} points.${next ? ` ${opened.map((l) => l.name).join(" and ")} ${opened.length > 1 ? "are" : "is"} open.` : ""}`
+      : `${R.score} points. ${Q.PASS} correct answers ${next ? "open the next level" : "complete it"}.`;
+    const ids = Q.isFix(lv.kind) ? [] : [...new Set(R.qs.filter((_, i) => !R.results[i]).map((q) => q.id))];
     $("missed").replaceChildren(...ids.map((id) => {
       const li = document.createElement("li"), b = document.createElement("strong"), q = R.qs.find((x) => x.id === id);
       b.textContent = (q.kind === "hop" ? Q.hop[id].path.join(" to ") : Q.nameOf(q.kind, id)) + ". ";
       li.append(b, noteFor(q)); return li;
     }));
     $("again").textContent = passed && next ? `Play ${next.name}` : "Try again";
-    $("again").onclick = () => startLevel(passed && next ? R.level + 1 : R.level);
+    $("again").onclick = () => startLevel(passed && next ? L.LEVELS.indexOf(next) : R.level);
     $("again").focus({ preventScroll: true });
   }
 
@@ -597,8 +715,9 @@
       const best = saved.best[l.id] || 0, open = unlocked(i), next = open && best < Q.PASS && fresh;
       if (next) fresh = false;
       const rank = !open ? "Locked" : best >= Q.PASS ? `<span class="pips" role="img" aria-label="${Q.starsFor(best)} of 3 stars">${pips(Q.starsFor(best))}</span>` : "Play";
-      return `<li class="${next ? "next" : ""}"><button data-level="${i}" ${open ? "" : "disabled"}><h3>${l.name}</h3><small>${l.blurb}</small><span class="rank">${rank}</span></button></li>`;
-    }).join("");
+      const head = i === 0 ? "<h2>Learn the sky</h2><ol>" : l.id === "north" ? "</ol><h2>Find your position</h2><ol>" : "";
+      return `${head}<li class="${next ? "next" : ""}"><button data-level="${i}" ${open ? "" : "disabled"}><h3>${l.name}</h3><small>${l.blurb}</small><span class="rank">${rank}</span></button></li>`;
+    }).join("") + "</ol>";
     $("reset").textContent = "Reset progress";
   }
   function explore() {
@@ -645,6 +764,11 @@
   $("quit").onclick = $("home2").onclick = goHome;
   $("next").onclick = nextQuestion;
   $("hint").onclick = hint;
+  $("mark").onclick = () => answer(S.mod(view.az, 360));
+  $("lat").oninput = () => setLat($("lat").value);
+  $("less").onclick = () => setLat(+$("lat").value - 1);
+  $("more").onclick = () => setLat(+$("lat").value + 1);
+  $("submit").onclick = () => answer(+$("lat").value);
   $("turn").oninput = setDay;
 
   // Read-only hook for the browser test.
