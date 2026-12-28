@@ -494,6 +494,7 @@
   // ---------- Rounds ----------
   const show = (id, on) => { $(id).hidden = !on; };
   function setMode(m) {
+    hush(); $("where").textContent = "";
     mode = m; lat = Q.LATITUDE; document.body.dataset.mode = m;
     show("tabs", m !== "round"); show("zoom", m !== "home"); show("find", m === "explore"); show("bar", m === "round"); marks = []; picked = null; glide = null; dirty = true;
     show("home", m === "home"); show("round", m !== "home"); show("done", false);
@@ -538,7 +539,7 @@
     keepRound();
     const q = R.qs[R.i];
     lat = q.lat || Q.LATITUDE; lst = q.lst; glide = null;
-    $("where").textContent = whereText(q);
+    $("where").textContent = whereText(q); hear("hearAsk", spoken(q));
     if (Q.isFix(q.kind)) { Object.assign(view, q.view); return showFix(); }
     const area = targetArea(q);
     const h = lookAt(area.mid);
@@ -549,6 +550,31 @@
     if (turning) glideView(to.az, to.alt, to.fov); else Object.assign(view, to);
     showQuestion();
   }
+
+  // ---- Pronunciation. A clip loads and plays only when its button is pressed.
+  const clip = new Audio(); clip.preload = "none";
+  let hearing = null;
+  const hush = () => { clip.pause(); if (hearing) hearing.classList.remove("on"); hearing = null; };
+  clip.addEventListener("ended", hush);
+  function hear(box, names) {
+    if (hearing && $(box).contains(hearing)) hush();
+    $(box).replaceChildren(...[...new Set(names)].filter((n) => Say.names[n]).map((n) => {
+      const b = document.createElement("button"), text = document.createElement("span");
+      b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9a4.2 4.2 0 0 1 0 6M18 6.5a7.8 7.8 0 0 1 0 11"/></svg>';
+      text.textContent = Say.names[n].text; b.append(text);
+      b.setAttribute("aria-label", `Hear ${n}, ${Say.names[n].text}`);
+      b.onclick = () => {
+        hush(); hearing = b; b.classList.add("on");
+        const failed = () => { if (hearing === b) { hush(); text.textContent = `${Say.names[n].text} (no sound)`; } };
+        clip.onerror = failed; clip.src = Say.file(n);
+        const p = clip.play(); if (p) p.catch((e) => { if (e.name !== "AbortError") failed(); });
+      };
+      return b;
+    }));
+  }
+  // The names an answer teaches. Before the answer only names already on screen may be heard.
+  const taught = (q) => (q.kind === "hop" ? Q.hop[q.id].path : q.kind === "north" ? [] : Q.isFix(q.kind) ? [Q.sighted(q)] : [Q.nameOf(q.kind, q.id)]);
+  const spoken = (q) => (q.mode === "find" || q.kind === "south" ? taught(q) : []);
 
   // ---- Position questions
   const HEADING = { 0: "north", 90: "east", 180: "south", 270: "west" };
@@ -700,7 +726,7 @@
   function showFeedback(right, pts, { verdict, note }) {
     $("verdict").className = right ? "good" : "bad";
     $("verdict").textContent = right ? `Correct, +${pts}${R.streak > 1 ? `. ${R.streak} in a row` : ""}` : verdict;
-    $("note").textContent = note;
+    $("note").textContent = note; hear("hearAsk", []); hear("hearNote", taught(R.qs[R.i]));
     $("next").textContent = R.i === R.qs.length - 1 ? "See results" : "Next";
     $("sub").textContent = "";
     show("ask", false); show("feedback", true); show("facing", false); drawDots();
@@ -826,7 +852,7 @@
     const now = new Date();
     $("turn").value = Math.min(364, Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - new Date(now.getFullYear(), 0, 1)) / 864e5));
     setDay(); $("find").value = "";
-    $("infoName").textContent = "Explore the sky";
+    $("infoName").textContent = "Explore the sky"; hear("hearInfo", []);
     $("infoText").textContent = "Tap any star or figure, or pick one from the list. Seen from 40°\u00a0N.";
   }
   {
@@ -857,7 +883,7 @@
   function pickStar(s) {
     const c = Q.con[s.con], nav = L.STARS[s.name] || (L.TOO_FAR_SOUTH.includes(s.name) ? "An almanac navigation star, always low from here." : "");
     marks = Art[s.con] ? [{ type: "art", id: s.con }] : []; dirty = true;
-    $("infoName").textContent = s.name || (s.desig && c ? `${s.desig} ${c.gen}` : `HIP ${s.hip}`);
+    $("infoName").textContent = s.name || (s.desig && c ? `${s.desig} ${c.gen}` : `HIP ${s.hip}`); hear("hearInfo", [s.name]);
     picked = { v: s.v, text: `${c ? c.name + ", " : ""}magnitude ${s.mag.toFixed(1)}. ${nav}` }; describe();
   }
   function pickFigure(id) {
@@ -865,7 +891,7 @@
     marks = known ? [{ type: "art", id }] : []; dirty = true;
     if (known) reveal(id);
     marks.push({ type: "figure", id, color: CORAL });
-    $("infoName").textContent = Q.con[id].name + (known ? ", " + known.means : "");
+    $("infoName").textContent = Q.con[id].name + (known ? ", " + known.means : ""); hear("hearInfo", [Q.con[id].name]);
     picked = { v: Q.con[id].mid, figure: true, text: known ? known.note : "Not part of the levels." }; describe();
   }
   function describe() {

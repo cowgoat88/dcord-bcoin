@@ -174,3 +174,13 @@ test("scoring", () => {
   assert.equal(Q.points({ right: true, seconds: 99, streak: 1, hint: true }), 60);
   assert.deepEqual([7, 8, 9, 10].map(Q.starsFor), [0, 1, 2, 3]);
 });
+
+test("every name in the levels, and every constellation, can be heard", () => {
+  const Say = require("../say.js"), fs = require("fs"), path = require("path");
+  const need = [...Object.keys(L.STARS), ...L.TOO_FAR_SOUTH, ...L.SOUTHERN, ...L.HOPS.flatMap((h) => h.path), ...Object.values(Q.con).map((c) => c.name)];
+  for (const n of need) assert.ok(Say.names[n], n);
+  const files = Object.keys(Say.names).map(Say.file);
+  assert.equal(new Set(files).size, files.length);
+  for (const f of files) { const n = fs.statSync(path.join(__dirname, "..", f)).size; assert.ok(n > 2500 && n < 20000, f + " " + n); }
+  assert.equal(fs.readdirSync(path.join(__dirname, "../audio")).filter((f) => f.endsWith(".mp3")).length, files.length);
+});
