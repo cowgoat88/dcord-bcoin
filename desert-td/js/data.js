@@ -19,7 +19,7 @@
     TRIBUTE_RATE: 0.34, TRIBUTE_SOFT: 2500,
     QUEUE_CAP: [0, 30, 60, 90],       // by Lair level
     SPAWN_GAP: 12, SPAWN_WINDOW: 480, // ticks between spawns; window that a wave is squeezed into
-    HP_GROWTH: 0.08, HP_CURVE: 0.015, // per-night monster health scaling: 1 + g*n + c*n*n
+    HP_GROWTH: 0.08, HP_CURVE: 0.025, // per-night monster health scaling: 1 + g*n + c*n*n
     DAWN_SPEED: 2, DAWN_BURN: 0.02,   // dawn: speed multiplier, share of max health lost per second
     MAX_BREAK: 3,                     // buildings knocked out per night at most
     WONDER_CRACK: 20,                 // city health lost in one night that ruins the current stage
@@ -51,7 +51,7 @@
     vulture: { name: "Vulture", cost: 12, water: 2, hp: 62, speed: 1.2, armor: "light", fly: true, leak: 2, ess: 1.6, lair: 2, desc: "Flies straight over the maze." },
     mummy: { name: "Mummy", cost: 18, water: 2, hp: 130, speed: 0.85, armor: "spirit", revive: 0.5, leak: 3, ess: 2, lair: 2, desc: "Rises again once." },
     djinn: { name: "Djinn", cost: 27, water: 3, hp: 190, speed: 1.05, armor: "spirit", blink: 2, blinkCd: 80, leak: 4, ess: 3, lair: 3, desc: "Blinks forward along the path." },
-    sandworm: { name: "Sandworm", cost: 145, water: 12, hp: 1700, speed: 0.55, armor: "armored", stunR: 1.7, stunCd: 70, stunT: 30, leak: 15, ess: 14, lair: 3, desc: "Boss. Silences nearby towers." }
+    sandworm: { name: "Sandworm", cost: 145, water: 12, hp: 1300, speed: 0.55, armor: "armored", stunR: 1.7, stunCd: 70, stunT: 30, leak: 12, ess: 14, lair: 3, desc: "Boss. Silences nearby towers." }
   };
 
   // Arrays are indexed by level - 1.
@@ -66,9 +66,9 @@
   };
 
   const WONDER = [
-    { name: "Foundation", gold: 1500, water: 120, essence: 60 },
-    { name: "Colonnade", gold: 2400, water: 200, essence: 100 },
-    { name: "Golden dome", gold: 3600, water: 300, essence: 160 }
+    { name: "Foundation", gold: 1000, water: 80, essence: 40 },
+    { name: "Colonnade", gold: 1700, water: 140, essence: 70 },
+    { name: "Golden dome", gold: 2500, water: 200, essence: 110 }
   ];
 
   // Free pack that arrives every night, by night number (split between living rivals).
@@ -79,7 +79,7 @@
     ["vulture", 5, 3, 0.7, 2],
     ["mummy", 7, 3, 0.8, 2],
     ["djinn", 11, 2, 0.8, 2],
-    ["sandworm", 13, 1, 0.25, 3]
+    ["sandworm", 15, 1, 0.34, 3]
   ];
 
   // ---- skill trees -------------------------------------------------------

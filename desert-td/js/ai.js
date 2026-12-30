@@ -8,14 +8,14 @@
   // guard: defense spending against the expected threat. army: share of free gold spent on attacks.
   // wonder: first night on which it saves for the Wonder. payback: longest acceptable building payback, in days.
   const STYLES = {
-    raider: { label: "Raider", guard: 0.95, army: 0.4, lair: 3, wonder: 17, payback: 7, essence: { mon: 3, tow: 2, def: 1, city: 0.6 } },
+    raider: { label: "Raider", guard: 1.1, army: 0.35, lair: 4, wonder: 16, payback: 9, essence: { mon: 3, tow: 2, def: 1, city: 0.6 } },
     builder: { label: "Builder", guard: 1.0, army: 0.12, lair: 7, wonder: 11, payback: 9, essence: { mon: 0.4, tow: 2, def: 1.2, city: 2 } },
-    turtle: { label: "Turtle", guard: 1.3, army: 0.2, lair: 5, wonder: 13, payback: 8, essence: { mon: 1, tow: 3, def: 2, city: 1 } }
+    turtle: { label: "Turtle", guard: 1.06, army: 0.3, lair: 5, wonder: 13, payback: 8, essence: { mon: 1, tow: 3, def: 2, city: 1 } }
   };
 
   // Tower gold wanted = guard * (expected monster health) ^ 0.75. A maze gets more out of each
   // further tower, so the need grows slower than the threat. save: share of gold kept for the Wonder.
-  const TUNE = { guard: 1.4, save: 0.8 };
+  const TUNE = { guard: 1.6, save: 0.8, reach: 3 };
   const SHARE = { ballista: 0.26, mortar: 0.26, obelisk: 0.1, nest: 0.14, mirror: 0.14, spire: 0.26 };
 
   // Serpentine walls, filled from the middle outward. The gaps alternate sides.
@@ -97,7 +97,9 @@
     if (n >= 5) goal("workshop", 1);
     if (n >= 8) goal("workshop", 2);
     // Until it has been hurt, a city keeps part of its gold back so that it can grow.
-    const w = S.wonderCost(p), dream = w && n >= style.wonder && !p.wonder.pending;
+    const w = S.wonderCost(p), income = S.forecast(s, p).gold;
+    // Saving starts once the stage is within reach, or when the game has gone long.
+    const dream = w && n >= style.wonder && !p.wonder.pending && (w.gold < income * TUNE.reach || n >= style.wonder + 6);
     if (dream) act("wonder");
     const reserve = dream && !p.wonder.pending ? w.gold : 0, saving = reserve > 0;
     const floor = hurtLast > 3 && !saving ? 0 : p.gold * (saving ? (hurtLast > 12 ? 0.3 : TUNE.save) : n < 4 ? 0.6 : 0.5);
@@ -146,7 +148,7 @@
         else if (type === "well") gain = thirsty ? delta(d.water) * 3.2 : 0;
         else if (d.gold) gain = (delta(d.gold) * r.bazaar + delta(d.tax) * p.pop * R.TAX) * k;
         else if (d.essence) gain = delta(d.essence) * (count("observatory") > 3 ? 2 : 4.5);
-        else if (type === "cistern") gain = (w && f.store < w.water * 1.1 && n >= style.wonder - 2) || parched ? 999 : 0;
+        else if (type === "cistern") gain = (w && f.store < w.water * 1.1 && n >= style.wonder - 2) || (parched && f.store < 150 + 25 * n) ? 999 : 0;
         if (gain > 0) options.push({ type, b, cost, pay: cost / gain });
       };
       for (const t of ["house", "well", "bazaar", "observatory", "cistern"]) {

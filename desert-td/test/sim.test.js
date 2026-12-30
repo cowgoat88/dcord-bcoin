@@ -1,0 +1,161 @@
+"use strict";
+const test = require("node:test"), assert = require("node:assert/strict");
+const DTD = require("./load.js");
+const { sim, ai, path, data } = DTD, R = data.RULES;
+
+const make = (o) => sim.create({ seed: 42, players: [{ name: "A" }, { name: "B" }], ...o });
+const bots = (seed, diff) => sim.create({ seed, difficulty: diff, players: ["raider", "builder", "turtle"].map((k) => ({ name: k, ai: k })) });
+const cmd = (s, player, type, args) => { sim.step(s, [{ player, type, args }]); const no = s.ev.find((e) => e.k === "no"); return no ? no.text : null; };
+const until = (s, f, max = 40000) => { while (!f(s) && max-- > 0) sim.step(s, []); assert.ok(max > 0, "condition was reached"); };
+const rich = (p) => { p.gold = 1e6; p.water = 1e5; p.essence = 1e5; };
+
+test("the same seed and commands replay to the same hash", () => {
+  const a = bots(7), log = [];
+  while (a.night < 7) { const c = ai.commands(a); log.push(...c); sim.step(a, c); }
+  const b = bots(7); let i = 0;
+  while (b.tick < a.tick) { const c = []; while (i < log.length && log[i].tick === b.tick) c.push(log[i++]); sim.step(b, c); }
+  assert.equal(sim.hash(a), sim.hash(b));
+  const c = bots(8); while (c.tick < a.tick) sim.step(c, ai.commands(c));
+  assert.notEqual(sim.hash(a), sim.hash(c));
+});
+
+test("saving in mid-night and loading matches an uninterrupted run", () => {
+  const a = bots(3);
+  while (!(a.night === 5 && a.phase === "night" && a.players[0].monsters.length > 3)) sim.step(a, ai.commands(a));
+  const b = JSON.parse(JSON.stringify(a));
+  for (let i = 0; i < 3000; i++) { sim.step(a, ai.commands(a)); sim.step(b, ai.commands(b)); }
+  assert.equal(sim.hash(a), sim.hash(b));
+});
+
+test("AI planning does not change the real state", () => {
+  const s = bots(5), h = sim.hash(s);
+  assert.ok(ai.plan(s, 0).length > 3);
+  assert.equal(sim.hash(s), h);
+});
+
+test("a tower may bend the path but never close it", () => {
+  const s = make(), p = s.players[0]; rich(p);
+  for (let x = 0; x < R.W - 1; x++) assert.equal(cmd(s, 0, "place", { t: "ballista", x, y: 5 }), null);
+  assert.match(cmd(s, 0, "place", { t: "ballista", x: R.W - 1, y: 5 }), /only path/);
+  assert.equal(p.towers.length, R.W - 1);
+  assert.ok(path.route(p.flow).length > R.FIELD + 5, "the walk got longer");
+  assert.match(cmd(s, 0, "place", { t: "ballista", x: 6, y: 0 }), /gate/);
+  assert.match(cmd(s, 0, "place", { t: "ballista", x: 0, y: 5 }), /taken/);
+  assert.match(cmd(s, 0, "place", { t: "ballista", x: 0, y: 16 }), /open desert/);
+});
+
+test("bad commands are refused without harm", () => {
+  const s = make(), h = JSON.stringify(s.players);
+  for (const c of [null, {}, { player: 9, type: "ready" }, { player: 0, type: "constructor" }, { player: 0, type: "place", args: { t: "toString", x: 1, y: 1 } },
+    { player: 0, type: "place", args: { t: "ballista", x: 1.5, y: 1 } }, { player: 0, type: "queue", args: { m: "jackal", n: 1e9 } }, { player: 0, type: "queue", args: { m: "jackal", n: -1 } },
+    { player: 0, type: "skill", args: { id: "__proto__" } }, { player: 0, type: "target", args: { p: 0 } }, { player: 0, type: "target", args: { p: "1" } }]) assert.ok(sim.check(s, c), JSON.stringify(c));
+  assert.equal(JSON.stringify(s.players), h);
+});
+
+test("placing and selling are closed at night, upgrades are open", () => {
+  const s = make(), p = s.players[0]; rich(p);
+  cmd(s, 0, "place", { t: "ballista", x: 5, y: 5 }); cmd(s, 0, "build", { b: "workshop", x: 5, y: 16 });
+  until(s, () => s.phase === "night");
+  assert.match(cmd(s, 0, "place", { t: "ballista", x: 4, y: 5 }), /by day/);
+  assert.match(cmd(s, 0, "sell", { id: p.towers[0].id }), /by day/);
+  assert.equal(cmd(s, 0, "tier", { id: p.towers[0].id }), null);
+  assert.equal(p.towers[0].tier, 2);
+});
+
+test("each damage type is strong against one armor and weak against another", () => {
+  for (const [d, good, bad] of [["pierce", "light", "armored"], ["blast", "armored", "spirit"], ["magic", "spirit", "light"]]) {
+    assert.ok(data.ARMOR[d][good] > 1); assert.ok(data.ARMOR[d][bad] < 1);
+  }
+});
+
+test("skills need their parent, cost essence, and capstones rule each other out", () => {
+  const s = make(), p = s.players[0]; rich(p);
+  const buy = (id) => cmd(s, 0, "skill", { id });
+  assert.match(buy("t.ballista.a1"), /before it/);
+  const d0 = sim.towerStats(p, "ballista", 1).dmg, e0 = p.essence;
+  assert.equal(buy("t.ballista.r"), null);
+  assert.equal(p.essence, e0 - data.NODES["t.ballista.r"].cost);
+  assert.ok(sim.towerStats(p, "ballista", 1).dmg > d0);
+  for (const k of ["a1", "a2", "b1", "b2", "ca"]) assert.equal(buy("t.ballista." + k), null);
+  assert.match(buy("t.ballista.cb"), /other choice/);
+  assert.equal(sim.towerStats(p, "ballista", 1).multi, 2);
+  const hp = p.hp; buy("def.0a"); assert.equal(p.hp, hp + 25);
+});
+
+test("every skill changes at least one stat of its owner", () => {
+  for (const key in data.NODES) {
+    const n = data.NODES[key], s = make(), p = s.players[0];
+    const read = () => { const [k, name] = n.tree.split("."); return JSON.stringify(k === "t" ? sim.towerStats(p, name, 1) : k === "m" ? sim.monsterStats(p, name) : sim.realm(p)); };
+    const before = read();
+    p.essence = 1e6; const path = []; let q = n; while (q) { path.unshift(q.id); q = data.NODES[q.req[0]]; }
+    path.forEach((id, i) => { const b = i === path.length - 1 ? read() : ""; assert.equal(cmd(s, 0, "skill", { id }), null); if (b) assert.notEqual(read(), b, key); });
+    assert.ok(before && !/null|NaN/.test(read()), key);
+  }
+  assert.equal(Object.keys(data.NODES).length, 92);
+});
+
+test("attacking needs a lair, and raises tribute with diminishing returns", () => {
+  const s = make(), p = s.players[0]; rich(p);
+  assert.match(cmd(s, 0, "queue", { m: "jackal", n: 1 }), /lair/);
+  cmd(s, 0, "build", { b: "lair", x: 5, y: 16 });
+  assert.match(cmd(s, 0, "queue", { m: "djinn", n: 1 }), /level 3/);
+  const g = p.gold; cmd(s, 0, "queue", { m: "jackal", n: 10 }); cmd(s, 0, "queue", { m: "jackal", n: -10 });
+  assert.equal(p.gold, g, "taking monsters back refunds them");
+  cmd(s, 0, "queue", { m: "jackal", n: 20 });
+  until(s, () => s.phase === "night");
+  assert.ok(p.tribute > 0);
+  assert.equal(s.players[1].spawn.filter((q) => q[1] === 0).length, 20 + sim.freePack(1)[0][1]);
+  assert.ok(sim.tributeOf(p, 2000) < 2 * sim.tributeOf(p, 1000));
+});
+
+test("every night ends, even without towers or behind a long maze", () => {
+  for (const wall of [false, true]) {
+    const s = make(); s.night = 12;
+    for (const p of s.players) {
+      rich(p); p.hp = 1e6;
+      if (wall) for (const y of [2, 4, 6, 8, 10, 12]) for (let x = 0; x < R.W; x++) if (x !== ((y / 2) % 2 ? 0 : R.W - 1)) assert.equal(sim.apply(s, { player: p.id, type: "place", args: { t: "obelisk", x, y } }), null);
+    }
+    until(s, () => s.phase === "night"); const t = s.tick;
+    until(s, () => s.phase === "day");
+    assert.ok(s.tick - t < 5 * R.NIGHT, "took " + (s.tick - t) / 20 + " s");
+  }
+});
+
+test("leaks hurt the city and wreck a building until it is repaired", () => {
+  const s = make(), p = s.players[0]; rich(p);
+  cmd(s, 0, "build", { b: "house", x: 5, y: 16 });
+  until(s, () => s.phase === "night"); until(s, () => s.phase === "day");
+  assert.ok(p.stats.leaked > 0 && p.buildings[0].broken);
+  assert.equal(sim.forecast(s, p).housing, 0);
+  assert.equal(cmd(s, 0, "repair", { id: p.buildings[0].id }), null);
+  assert.ok(sim.forecast(s, p).housing > 0);
+});
+
+test("conquest: the last living city wins", () => {
+  const s = make(); s.players[1].hp = 1; s.players[0].hp = 1e5;
+  until(s, () => s.over);
+  assert.deepEqual([s.over.winner, s.over.how], [0, "conquest"]);
+});
+
+test("the Wonder: three stages that survive the night win, a mauled one is ruined", () => {
+  const s = make(), p = s.players[0];
+  for (const q of s.players) q.hp = 1e6;
+  for (let i = 0; i < 3; i++) { rich(p); assert.equal(cmd(s, 0, "wonder", {}), null); assert.match(cmd(s, 0, "wonder", {}), /survive/); until(s, () => s.phase === "night"); until(s, () => s.phase === "day"); }
+  assert.deepEqual([s.over.winner, s.over.how], [0, "wonder"]);
+  const r = make(), q = r.players[0]; rich(q); r.night = 9; for (const o of r.players) o.hp = 1000;
+  cmd(r, 0, "wonder", {}); until(r, () => r.phase === "night"); until(r, () => r.phase === "day");
+  assert.equal(q.wonder.stage, 0); assert.equal(q.wonder.pending, false);
+});
+
+test("hard rivals earn more, easy rivals less", () => {
+  const g = (d) => { const s = bots(1, d); return sim.forecast(s, s.players[0]).gold; };
+  assert.ok(g("easy") < g("normal") && g("normal") < g("hard"));
+});
+
+test("the simulation uses no clock, chance, trigonometry or power functions", () => {
+  const fs = require("fs");
+  for (const f of ["sim", "path", "ai"]) {
+    const src = fs.readFileSync(__dirname + "/../js/" + f + ".js", "utf8").replace(/\/\/.*$/gm, "");
+    assert.doesNotMatch(src, /Math\.(random|sin|cos|tan|atan2?|pow|exp|log|hypot)|\*\*|Date|performance|document/);
+  }
+});

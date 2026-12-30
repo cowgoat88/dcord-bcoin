@@ -87,12 +87,12 @@
       const ws = S.levelOf(p, "workshop"), t = tip(s, p), key = view.tool && view.tool.kind === "tower" ? view.tool.key : null;
       let h = t ? `<p class="tip">${t}</p>` : "";
       h += `<div class="tools">${Object.keys(D.TOWERS).map((k) => { const d = D.TOWERS[k], lock = ws < d.ws ? "Workshop " + d.ws : ""; return tool("tower", k, d.name, d.cost, lock || p.gold < d.cost || s.phase !== "day", lock); }).join("")}</div>`;
+      if (key) h += `<p><b>${D.TOWERS[key].name}.</b> ${D.TOWERS[key].desc} ${DMG[D.TOWERS[key].type]}.</p>`;
+      else h += `<p class="soft">${s.phase === "day" ? "Pick a tower, then tap the desert. Tap a tower to upgrade or sell it." : "Placing is closed at night. Tap a tower to upgrade it."}</p>`;
       if (s.phase === "day") {
         const w = S.freePack(s.night).filter((o) => o[1]);
         h += `<h2>Coming tonight</h2><div class="wave">${w.map(([k, c]) => `<span><img alt="" src="${V.icon("monster", k)}"><b>${c}</b> ${D.MONSTERS[k].name}<small>${D.MONSTERS[k].fly ? "Light, flies" : STRONG[D.MONSTERS[k].armor]}</small></span>`).join("")}</div><p class="soft">Plus whatever rivals choose to send.</p>`;
       }
-      if (key) h += `<p><b>${D.TOWERS[key].name}.</b> ${D.TOWERS[key].desc} ${DMG[D.TOWERS[key].type]}.</p>`;
-      else h += `<p class="soft">${s.phase === "day" ? "Pick a tower, then tap the desert. Tap a tower to upgrade or sell it." : "Placing is closed at night. Tap a tower to upgrade it."}</p>`;
       return h;
     },
     city(s, p) {
@@ -228,7 +228,7 @@
     for (const e of s.ev) {
       if (e.k === "no" && e.p === game.me) toast(e.text);
       else if (e.k === "news") { news.unshift(`Night ${s.night}: ${e.text}`); news.length = Math.min(news.length, 12); toast(e.text); }
-      else if (e.k === "phase" && e.phase === "night") { view.tool = null; toast("Night falls"); }
+      else if (e.k === "phase" && e.phase === "night") { view.tool = null; if (view.tab === "city") { view.tab = "defend"; view.sel = null; } toast("Night falls"); }
       else if (e.k === "phase" && e.phase === "dawn") toast("Dawn: the last monsters rush the gate");
       else if (e.k === "phase" && e.phase === "day") { const r = s.players[game.me].report; if (r) toast(`Morning: ${plus(r.gold)} gold${r.lost ? `, ${r.lost} health lost` : ", no losses"}`); }
       if (e.k === "over" || (e.k === "fall" && e.p === game.me)) { drawEnd(); game.stop(); }

@@ -171,7 +171,7 @@
     const x = 6 * U, y = 18 * U, stage = w.stage + (w.pending ? 0.5 : 0);
     if (!stage) {
       c.setLineDash([6, 6]); c.strokeStyle = "rgba(110,45,30,.55)"; c.lineWidth = 2; c.strokeRect(x + 8, y + 10, 80, 80); c.setLineDash([]);
-      c.fillStyle = "rgba(110,45,30,.75)"; c.font = "600 13px Cairo, sans-serif"; c.textAlign = "center"; c.fillText("Wonder site", x + 48, y + 54);
+      rect(c, x + 11, y + 40, 74, 20, "#e3a86c"); c.fillStyle = "#7a3423"; c.font = "600 13px Cairo, sans-serif"; c.textAlign = "center"; c.fillText("Wonder site", x + 48, y + 54);
       return;
     }
     c.save(); c.globalAlpha = stage < 1 ? 0.6 : 1;
@@ -254,7 +254,7 @@
     const c = e.getContext("2d"); c.scale(2, 2); c.translate(4, 8);
     if (kind === "tower") { c.translate(0, 4); c.scale(0.94, 0.94); drawTower(c, key, 1, -0.7, 0, 0.4); }
     else if (kind === "building") BUILD[key](c, 2);
-    else if (kind === "monster") { c.translate(23, 26); const k = key === "sandworm" ? 0.62 : key === "vulture" ? 1 : 1.12; if (key === "vulture") c.translate(0, 16); c.scale(k, k); BEAST[key](c, 0.3); }
+    else if (kind === "monster") { c.translate(23, 26); const k = key === "sandworm" ? 0.62 : key === "vulture" ? 1 : 1.12; if (key === "vulture") c.translate(0, 16); c.scale(k, k); BEAST[key](c, key === "vulture" ? 0.2 : 0.3); }
     else if (key === "wall") { block(c, 4, 16, 40, 26, "#e3a063", "#a8552f", "#f3c288"); for (const x of [4, 17, 30]) rect(c, x, 8, 10, 10, "#e8a869"); }
     else { block(c, 9, 22, 30, 20, "#fbe0b3", "#c98755", "#fff0cd"); dome(c, 24, 23, 14, "#25b0a6", "#0c6f70"); }
     return icons[id] = e.toDataURL();
