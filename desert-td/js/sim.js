@@ -71,6 +71,8 @@
   const tierCost = (t) => t.tier < 3 ? Math.round(D.TOWERS[t.type].cost * R.TIER_COST[t.tier]) : 0;
   const repairCost = (b) => Math.round(b.spent * R.REPAIR);
   const sellValue = (p, t) => Math.round(t.spent * realm(p).sell);
+  // How much tougher monsters are when they march on this city.
+  const lure = (p) => 1 + R.WONDER_LURE * (p.wonder.stage + (p.wonder.pending ? 1 : 0));
   function wonderCost(p) {
     const w = D.WONDER[p.wonder.stage], m = realm(p).wonderCost;
     return w ? { name: w.name, gold: Math.round(w.gold * m), water: Math.round(w.water * m) } : null;
@@ -362,7 +364,7 @@
 
   // ---- combat ------------------------------------------------------------
   function spawnOne(s, p, type, from) {
-    const m = monsterStats(s.players[from], type), hp = m.hp * nightHp(s.night);
+    const m = monsterStats(s.players[from], type), hp = m.hp * nightHp(s.night) * lure(p);
     const x = m.fly ? Math.floor(rand(s) * W) : GATES[Math.floor(rand(s) * GATES.length)];
     p.monsters.push({
       id: s.nextId++, type, from, hp, max: hp, x, y: -1, tx: x, ty: 0, dx: 0, dy: 1, d: 99,
@@ -625,6 +627,6 @@
 
   DTD.sim = {
     create, step, check, apply, hash, forecast, realm, towerStats, monsterStats, nightHp, freePack, levelOf, buildCost, upgradeCost,
-    tierCost, skillPrice, upgradeSave, repairCost, sellValue, wonderCost, tributeOf, queued, isCity
+    tierCost, skillPrice, upgradeSave, repairCost, sellValue, wonderCost, lure, tributeOf, queued, isCity
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -23,7 +23,7 @@
   }
   function toast(text) { const t = $("toast"); t.textContent = text; t.classList.add("on"); toastEnd = performance.now() + 1900; }
   const why = (type, args) => S.check(game.state, { player: game.me, type, args });
-  const btn = (act, label, o) => { o = o || {}; return `<button data-act="${act}"${o.k ? ` data-k="${o.k}"` : ""}${o.v !== undefined ? ` data-v="${o.v}"` : ""} class="${o.cls || ""}"${o.off ? " disabled" : ""}>${label}</button>`; };
+  const btn = (act, label, o) => { o = o || {}; return `<button data-act="${act}"${o.k ? ` data-k="${o.k}"` : ""}${o.v !== undefined ? ` data-v="${o.v}"` : ""} class="${o.cls || ""}"${o.label ? ` aria-label="${o.label}"` : ""}${o.off ? " disabled" : ""}>${label}</button>`; };
 
   // ---- what a guided game shows so far ------------------------------------
   const shown = (s, what) => !s.opts.guided || s.night >= D.UNLOCK[what];
@@ -61,31 +61,23 @@
       return `<div class="row"><img alt="" width="48" height="48" src="${V.icon("tower", "dune")}"><div class="grow"><h2>Sand dune</h2><span class="soft">Blocks the way.</span></div>${btn("close", "Close")}</div><p>Build a tower on it: pick the tower, then tap this dune. The ${t.spent} gold it cost counts toward the price.</p><div class="row">${btn("sell", `Sell for ${n0(S.sellValue(p, t))}`, { cls: "grow", off: !!no })}</div>${no ? `<p class="soft">${no}</p>` : ""}`;
     }
     const a = S.towerStats(p, t.type, t.tier), b = t.tier < 3 ? S.towerStats(p, t.type, t.tier + 1) : null;
-    const f = (label, x, y) => `<div><span>${label}</span><b>${x}${b && y !== undefined && y !== x ? " → " + y : ""}</b></div>`;
-    const r1 = (v) => Math.round(v * 10) / 10;
-    let h = `<div class="row"><img alt="" width="48" height="48" src="${V.icon("tower", t.type)}"><div class="grow"><h2>${D.TOWERS[t.type].name}</h2><span class="soft">Tier ${t.tier} of 3. ${DMG[a.type]}</span></div>${btn("close", "Close")}</div>`;
-    let facts = f("Damage", r1(a.dmg), b && r1(b.dmg)) + f("Range", r1(a.range), b && r1(b.range)) + f("Shots each second", r1(20 / a.cd), b && r1(20 / b.cd));
-    if (a.poison) facts += f("Poison each second", r1(a.poison), b && r1(b.poison)) + f("Poison stacks", a.stacks);
-    if (a.slow) facts += f("Slow", Math.round(a.slow * 100) + "%", b && Math.round(b.slow * 100) + "%");
-    if (a.splash) facts += f("Blast radius", r1(a.splash));
-    if (a.chain) facts += f("Targets", a.chain);
-    const no = t.tier < 3 ? why("tier", { id: t.id }) : null, sno = why("sell", { id: t.id });
-    h += `<div class="row">${t.tier < 3 ? btn("tier", `Upgrade for ${n0(S.tierCost(t))}`, { cls: "go grow", off: !!no }) : ""}${btn("sell", `Sell for ${n0(S.sellValue(p, t))}`, { off: !!sno })}</div>`;
-    if (no) h += `<p class="soft">${no}</p>`;
+    const r1 = (v) => Math.round(v * 10) / 10, whole = (v) => v < 10 ? r1(v) : Math.round(v), no = b ? why("tier", { id: t.id }) : null;
+    const extra = a.poison ? `, poison ${r1(a.poison)}/s` : a.slow ? `, slows ${Math.round(a.slow * 100)}%` : a.chain ? `, hits ${a.chain}` : "";
+    let h = `<div class="row"><div class="grow"><h2>${D.TOWERS[t.type].name}</h2><span class="soft">Tier ${t.tier} of 3. ${whole(a.dmg)} damage, ${r1(20 / a.cd)}/s${extra}</span></div>${s.phase === "day" ? btn("sell", `Sell ${n0(S.sellValue(p, t))}`) : ""}${btn("close", "✕", { cls: "x", label: "Close" })}</div>`;
+    if (b) h += offer(`data-act="tier"`, no, `Upgrade to tier ${t.tier + 1}`, S.tierCost(t), no && no !== "Not enough gold" ? no : `Damage ${whole(a.dmg)} → ${whole(b.dmg)}, range ${r1(a.range)} → ${r1(b.range)}`);
     if (shown(s, "skills")) h += skillList(p, t.type);
-    h += `<div class="facts">${facts}</div>`;
     return h;
   }
+  // One thing to buy: name, price and effect in a single tappable block.
+  const offer = (act, no, name, price, text) => `<button class="buy" ${act}${no ? " disabled" : ""}><b>${name}</b><strong>${n0(price)} gold</strong><small>${text}</small></button>`;
 
   // The skills this kind of tower can learn next, for sale right on its card.
   function skillList(p, type) {
-    const tree = "t." + type, all = D.TREES[tree].nodes, have = all.filter((n) => p.skills[n.id]).length;
-    const next = all.filter((n) => !p.skills[n.id] && !(n.excl && p.skills[n.excl]) && n.req.every((r) => p.skills[r]));
-    let h = `<div class="row"><h2 class="grow">${D.TOWERS[type].name} skills</h2>${btn("tree", "Full tree", { k: tree })}</div>`;
-    if (!next.length) return h + `<p class="soft">Everything is learned.</p>`;
-    h += `<p class="soft">${have} learned. They improve all your towers of this kind.</p>`;
-    for (const n of next) h += `<button class="buy" data-act="skill" data-k="${n.id}"${why("skill", { id: n.id }) ? " disabled" : ""}><b>${n.name}</b><strong>${n0(S.skillPrice(p, n))} gold</strong><small>${n.desc}${n.excl ? `. Rules out ${D.NODES[n.excl].name}` : ""}</small></button>`;
-    return h;
+    const tree = "t." + type;
+    const next = D.TREES[tree].nodes.filter((n) => !p.skills[n.id] && !(n.excl && p.skills[n.excl]) && n.req.every((r) => p.skills[r]));
+    let h = `<div class="row sub"><b class="grow">Skills for every ${D.TOWERS[type].name.toLowerCase()}</b>${btn("tree", "See all", { k: tree })}</div>`;
+    for (const n of next) h += offer(`data-act="skill" data-k="${n.id}"`, why("skill", { id: n.id }), n.name, S.skillPrice(p, n), n.desc);
+    return next.length ? h : h + `<p class="soft">Everything is learned.</p>`;
   }
 
   function buildingCard(s, p) {
@@ -108,7 +100,7 @@
     const w = p.wonder, c = S.wonderCost(p);
     let h = `<div class="city"><h2>The Wonder</h2><div class="steps">${[0, 1, 2].map((i) => `<i class="${i < w.stage ? "done" : i === w.stage && w.pending ? "now" : ""}"></i>`).join("")}</div>`;
     if (w.pending) h += `<p>${c.name} is going up. Lose less than ${R.WONDER_CRACK} city health tonight or it is ruined.</p>`;
-    else if (c) h += `<p class="soft">Three stages win the game. Each must survive a night, and rivals will turn on you.</p>${btn("wonder", `${c.name}: ${n0(c.gold)} gold, ${c.water} water`, { cls: "go", off: !!why("wonder", {}) })}`;
+    else if (c) h += `<p class="soft">Three stages win the game. Each must survive a night, and each one makes the monsters attacking you ${Math.round(R.WONDER_LURE * 100)}% tougher.</p>${btn("wonder", `${c.name}: ${n0(c.gold)} gold, ${c.water} water`, { cls: "go", off: !!why("wonder", {}) })}`;
     return h + "</div>";
   }
 
@@ -162,6 +154,8 @@
           const max = S.realm(o).cityHp;
           h += `<div class="bar"><u style="width:${100 * o.hp / max}%"></u></div><div class="facts"><div><span>Health</span><b>${n0(o.hp)} of ${max}</b></div><div><span>Citizens</span><b>${o.pop}</b></div><div><span>Towers</span><b>${count}</b></div><div><span>Hit air</span><b>${pc(air)}</b></div></div><p class="soft">Damage: pierce ${pc(sum.pierce)}, blast ${pc(sum.blast)}, magic ${pc(sum.magic)}</p>`;
           h += `<div class="row"><span>Wonder</span><div class="steps grow">${[0, 1, 2].map((i) => `<i class="${i < o.wonder.stage ? "done" : i === o.wonder.stage && o.wonder.pending ? "now" : ""}"></i>`).join("")}</div></div>`;
+          const soft = Math.round(100 * (S.lure(o) - 1));
+          if (soft) h += `<p>Its Wonder makes monsters sent there ${soft}% tougher.</p>`;
           if (p.target !== o.id) h += btn("target", "Make this the target", { v: o.id });
         }
         h += "</div>";

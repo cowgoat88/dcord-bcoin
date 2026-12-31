@@ -18,12 +18,13 @@
     COST_STEP: 1.07,                   // each further building of a type costs this much more
     BOUNTY: 0.3,                      // share of a monster's price paid to whoever kills it
     SKILL_GOLD: 5,                    // gold per point of skill cost in the trees below
-    TRIBUTE_RATE: 1.1, TRIBUTE_SOFT: 600,
+    TRIBUTE_RATE: 0.7, TRIBUTE_SOFT: 600,
     QUEUE_CAP: [0, 30, 60, 90],       // by Lair level
     SPAWN_GAP: 12, SPAWN_WINDOW: 480, // ticks between spawns; window that a wave is squeezed into
     HP_GROWTH: 0.08, HP_CURVE: 0.028, // per-night monster health scaling: 1 + g*n + c*n*n
     DAWN_SPEED: 2, DAWN_BURN: 0.02,   // dawn: speed multiplier, share of max health lost per second
     MAX_BREAK: 3,                     // buildings knocked out per night at most
+    WONDER_LURE: 0.12,                // extra health of all monsters attacking a city, per Wonder stage standing or rising
     WONDER_CRACK: 20,                 // city health lost in one night that ruins the current stage
     TIER_DMG: [1.7, 3.4, 5.2], TIER_RANGE: [0, 0.3, 0.6], TIER_COST: [0, 0.65, 1.1],
     AI_INCOME: { easy: 0.8, normal: 1, hard: 1.25 }
@@ -67,9 +68,9 @@
   };
 
   const WONDER = [
-    { name: "Foundation", gold: 1400, water: 80 },
-    { name: "Colonnade", gold: 2100, water: 140 },
-    { name: "Golden dome", gold: 2900, water: 200 }
+    { name: "Foundation", gold: 1250, water: 80 },
+    { name: "Colonnade", gold: 1900, water: 140 },
+    { name: "Golden dome", gold: 2600, water: 200 }
   ];
 
   // Free pack that arrives every night, by night number (split between living rivals).

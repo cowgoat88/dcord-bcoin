@@ -68,6 +68,7 @@ const kind = process.argv[2] || "desktop", out = process.argv[3];
   assert.equal((await me()).queue, 5, "five jackals queued"); await shot("7-army");
   await page.click('[data-act=tab][data-k=rivals]'); await wait(200); await shot("8-rivals");
   await page.click('[data-act=tab][data-k=defend]'); await wait(700); await tile(5, 6); await wait(250); await shot("9-tower");
+  { const m = await me(); assert.ok(await page.locator("#body .buy").count() >= 2, "upgrade and skills are on the card"); assert.equal(await page.locator("#body .facts").count(), 0); assert.equal(m.phase, "day"); }
   await page.click("[data-act=ready]"); await wait(400);
   assert.ok((await me()).sent >= 5 && (await me()).tribute > 0, "army marched and tribute rose");
   await page.waitForFunction(() => DTD.game.state.night === 3, null, { timeout: 60000 });

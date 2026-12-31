@@ -224,6 +224,17 @@ test("AI cities build nothing before the day a guided game shows it", () => {
   }
 });
 
+test("each Wonder stage, standing or rising, makes monsters attacking that city tougher", () => {
+  const hp = (stage, pending) => {
+    const s = make(), p = s.players[0]; p.wonder.stage = stage; p.wonder.pending = pending;
+    until(s, () => p.monsters.length && s.players[1].monsters.length);
+    return p.monsters[0].max / s.players[1].monsters[0].max;
+  };
+  assert.equal(hp(0, false), 1);
+  assert.ok(Math.abs(hp(0, true) - 1 - R.WONDER_LURE) < 1e-9);
+  assert.ok(Math.abs(hp(2, true) - 1 - 3 * R.WONDER_LURE) < 1e-9);
+});
+
 test("the simulation uses no clock, chance, trigonometry or power functions", () => {
   const fs = require("fs");
   for (const f of ["sim", "path", "ai"]) {

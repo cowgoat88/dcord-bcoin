@@ -9,9 +9,9 @@
   // pulse: nights between attacks; the gold is held back until then. wonder: first night on which
   // it saves for the Wonder. payback: longest acceptable payback for buildings, in days.
   const STYLES = {
-    raider: { label: "Raider", guard: 1.05, army: 0.23, pulse: 2, lair: 4, wonder: 20, payback: 9 },
-    builder: { label: "Builder", guard: 1.0, army: 0.16, pulse: 3, lair: 7, wonder: 12, payback: 9 },
-    turtle: { label: "Turtle", guard: 1.1, army: 0.25, pulse: 3, lair: 5, wonder: 13, payback: 8 }
+    raider: { label: "Raider", guard: 1.05, army: 0.16, pulse: 2, lair: 4, wonder: 20, payback: 9 },
+    builder: { label: "Builder", guard: 1.1, army: 0.18, pulse: 3, lair: 7, wonder: 12, payback: 9 },
+    turtle: { label: "Turtle", guard: 1.1, army: 0.28, pulse: 3, lair: 5, wonder: 13, payback: 8 }
   };
 
   // Tower strength wanted = guard * (expected monster health) ^ 0.75. A maze gets more out of each
@@ -90,7 +90,10 @@
     const raid = rivals.reduce((a, o) => a + (S.levelOf(o, "lair") ? S.forecast(s, o).gold : 0), 0) / rivals.length * TUNE.raid * S.nightHp(n);
     const spentOn = (t) => p.towers.reduce((a, o) => a + (o.type === t ? o.spent : 0), 0);
     const strength = () => Object.keys(SHARE).reduce((a, t) => a + spentOn(t) * (1 + TUNE.skill * skills("t." + t)), 0);
-    const need = (power34(threat(n) + raid) * TUNE.guard + 80) * style.guard * (1 + Math.min(1, hurtLast / 12));
+    // A Wonder makes every attacker tougher, so a city that means to build one arms for that first.
+    const w = S.wonderCost(p), dream = w && n >= Math.max(FROM.wonder, style.wonder) && !p.wonder.pending && (w.gold < income * TUNE.reach || n >= style.wonder + 6);
+    const siege = S.lure(p) + (dream ? R.WONDER_LURE : 0);
+    const need = (power34((threat(n) + raid) * siege) * TUNE.guard + 80) * style.guard * (1 + Math.min(1, hurtLast / 12));
     const ws = () => S.levelOf(p, "workshop");
     // Free wall spots, best first: those with the most of the monsters' route in reach.
     function posts(range) {
@@ -129,7 +132,6 @@
     if (n >= 5) goal("workshop", 1);
     if (n >= 8) goal("workshop", 2);
     // Until it has been hurt, a city keeps part of its gold back so that it can grow.
-    const w = S.wonderCost(p), dream = w && n >= Math.max(FROM.wonder, style.wonder) && !p.wonder.pending && (w.gold < income * TUNE.reach || n >= style.wonder + 6);
     if (dream) act("wonder");
     const reserve = dream && !p.wonder.pending ? w.gold : 0, saving = reserve > 0;
     const floor = hurtLast > 3 && !saving ? 0 : free() * (saving ? (hurtLast > 12 ? 0.3 : TUNE.save) : n < 4 ? 0.55 : 0.45);

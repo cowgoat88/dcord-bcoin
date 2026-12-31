@@ -11,6 +11,7 @@ step, server or dependency (the two web fonts fall back to system fonts offline)
 - **Dawn:** anything still alive after the night burns, runs at double speed and ignores slows.
 - **Win** by being the last city standing, or by finishing all three Wonder stages. A stage is ruined
   (half its gold back) if your city loses 20 or more health that night.
+  Each stage, finished or rising, makes all monsters attacking that city 12% tougher.
 
 **Sand dunes** are cheap walls that shape the monsters' route. Drag to lay a line. A tower can be built
 on a dune, and the dune's price counts toward it. Nothing may close the last path. Every city faces a
@@ -64,11 +65,11 @@ Last measured (normal unless stated):
 
 | Check | Result |
 |---|---|
-| Personalities, 900 matches | raider 40%, turtle 40%, builder 21% of wins |
-| Victory and length | conquest 42%, Wonder 58%; median final night 19 |
-| Strategies, 900 matches | attack 41%, economy 32%, mixed 26% |
-| Cities that send one monster kind | scarab wins 48% of its matches, vulture 39%, jackal 37%, djinn 33%, mummy 31%, sandworm 12% |
-| Dunes, 150 matches | with dunes 68%, without 32%, dunes with too few towers 0% |
+| Personalities, 600 matches | raider 48%, turtle 33%, builder 19% of wins |
+| Victory and length | conquest 55%, Wonder 46%; median final night 19 |
+| Strategies, 600 matches | attack 49%, economy 36%, mixed 14% (target 25-45% each: missed) |
+| Cities that send one monster kind, 200 matches | jackal wins 44% of its matches, scarab 43%, djinn 36%, vulture 35%, mummy 25%, sandworm 17% |
+| Dunes, 150 matches | with dunes 69%, without 31%, dunes with too few towers 0% |
 | Straight for the Wonder, 150 matches | 0% |
-| Easy, 150 matches | median night 27; raider 53% |
-| Hard, 150 matches | median night 17; 95% end by Wonder |
+| Easy, 150 matches | median night 25; conquest 73%; raider 67% |
+| Hard, 300 matches | median night 18; conquest 26%, Wonder 74% |
