@@ -1,0 +1,68 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Dune Bastion - one small server with a fixed address and HTTPS. Made by deploy/aws.sh.
+Parameters:
+  Domain: { Type: String }
+  Bucket: { Type: String, Description: Holds the code to install and the backup of all results }
+  ZoneId: { Type: String, Default: "", Description: Route 53 hosted zone. Empty when the domain is managed elsewhere }
+  Size: { Type: String, Default: t4g.micro }
+  Image: { Type: "AWS::SSM::Parameter::Value<AWS::EC2::Image::Id>", Default: /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64 }
+Conditions:
+  HasZone: !Not [!Equals [!Ref ZoneId, ""]]
+Resources:
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: ec2.amazonaws.com }, Action: "sts:AssumeRole" }]
+      ManagedPolicyArns: [!Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"]
+      Policies:
+        - PolicyName: code-and-results
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: "s3:GetObject", Resource: !Sub "arn:${AWS::Partition}:s3:::${Bucket}/*" }
+              - { Effect: Allow, Action: "s3:PutObject", Resource: !Sub "arn:${AWS::Partition}:s3:::${Bucket}/results/*" }
+              - { Effect: Allow, Action: "s3:ListBucket", Resource: !Sub "arn:${AWS::Partition}:s3:::${Bucket}" }
+  Profile:
+    Type: AWS::IAM::InstanceProfile
+    Properties: { Roles: [!Ref Role] }
+  Firewall:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Dune Bastion - web only, no SSH
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0 }
+        - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
+        - { IpProtocol: udp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }
+  Address:
+    Type: AWS::EC2::EIP
+    Properties: { Domain: vpc, Tags: [{ Key: Name, Value: !Ref Domain }] }
+  Server:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !Ref Image
+      InstanceType: !Ref Size
+      IamInstanceProfile: !Ref Profile
+      SecurityGroupIds: [!GetAtt Firewall.GroupId]
+      MetadataOptions: { HttpTokens: required }
+      BlockDeviceMappings: [{ DeviceName: /dev/xvda, Ebs: { VolumeSize: 8, VolumeType: gp3, Encrypted: true } }]
+      Tags: [{ Key: Name, Value: !Ref Domain }]
+      UserData:
+        Fn::Base64: !Sub |
+          #!/bin/bash
+          set -eu
+          mkdir -p /root/dune && cd /root/dune
+          for i in $(seq 40); do aws s3 cp --only-show-errors s3://${Bucket}/code/app.tgz app.tgz && break; sleep 5; done
+          rm -rf src && mkdir src && tar -xzf app.tgz -C src
+          bash src/deploy/setup.sh ${Domain} ${Bucket}
+  Attach:
+    Type: AWS::EC2::EIPAssociation
+    Properties: { AllocationId: !GetAtt Address.AllocationId, InstanceId: !Ref Server }
+  Name:
+    Type: AWS::Route53::RecordSet
+    Condition: HasZone
+    Properties: { HostedZoneId: !Ref ZoneId, Name: !Ref Domain, Type: A, TTL: "300", ResourceRecords: [!Ref Address] }
+Outputs:
+  Address: { Value: !Ref Address }
+  Server: { Value: !Ref Server }

@@ -28,7 +28,7 @@
     WONDER_CRACK: 20,                 // city health lost in one night that ruins the current stage
     TIER_DMG: [1.7, 3.4, 5.2], TIER_RANGE: [0, 0.3, 0.6], TIER_COST: [0, 0.65, 1.1],
     PULSE: 5,                         // poison, burning and dawn hit every this many ticks
-    SURVIVAL: { more: 0.05, hp: 1.1, boss: 5, share: 0.5 }, // extra monsters per night; health factor that compounds nightly; boss every n nights; share of a fallen city's wave that moves on
+    SURVIVAL: { more: 0.05, hp: 1.08, boss: 5, share: 0.5 }, // extra monsters per night; health factor that compounds nightly; boss every n nights; share of a fallen city's wave that moves on
     AI_INCOME: { easy: 0.8, normal: 1, hard: 1.25 }
   };
 

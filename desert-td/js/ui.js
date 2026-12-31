@@ -276,8 +276,7 @@
       ${seg("mode", Object.keys(MODES).map((k) => [k, MODES[k][0]]))}<p class="soft">${MODES[r.mode][1]}</p>
       <ul class="seats">${r.seats.map(seat).join("")}</ul>
       <div class="pick">${r.mode === "survival" ? "" : `<span>AI cities</span>${seg("difficulty", [["easy", "Easy"], ["normal", "Normal"], ["hard", "Hard"]])}`}<span>Nights</span>${seg("speed", [[3, "3x"], [4, "4x"], [5, "5x"]])}<span>Start with</span>${seg("guided", [[true, "The basics"], [false, "Everything"]])}</div>
-      <p class="soft" role="status">${esc(DTD.net.note || (r.playing ? "A match is running in this room." : r.wait || (host ? "Everyone is seated." : "Waiting for the host to start.")))}</p>
-      <div class="row stick">${btn("startRoom", "Start match", { cls: "go grow", off: !host || !!r.wait || r.playing })}${btn("leave", "Leave room")}</div>`);
+      <div class="row stick"><p class="soft" role="status">${esc(DTD.net.note || (r.playing ? "A match is running in this room." : r.wait || (host ? "Everyone is seated." : "Waiting for the host to start.")))}</p>${btn("startRoom", "Start match", { cls: "go grow", off: !host || !!r.wait || r.playing })}${btn("leave", "Leave room")}</div>`);
   }
   function drawBoard() {
     if (!board) { board = []; fetch("api/board").then((r) => r.json()).then((b) => { board = b; if (page === "board") drawMenu(); }, () => { board = null; toast("The board could not be loaded"); }); }
