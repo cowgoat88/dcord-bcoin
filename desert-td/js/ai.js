@@ -42,7 +42,7 @@
     for (const [type, first, base, per, every] of D.WAVES) {
       if (n < first) continue;
       const m = D.MONSTERS[type];
-      hp += Math.floor(base + per * (n - first)) * m.hp * (1 + (m.revive || 0)) / every * (every > 1 ? 1.5 : 1);
+      hp += Math.floor(base + per * (n - first)) * m.hp / 10 * (1 + (m.revive || 0)) / every * (every > 1 ? 1.5 : 1);
     }
     return hp * S.nightHp(n);
   }
@@ -57,21 +57,21 @@
       out.push(c);
       return true;
     };
-    const rivals = s.players.filter((o) => o.alive && o.id !== id);
-    if (!rivals.length) return out;
+    const rivals = S.enemies(s, p), alone = S.survival(s);
+    if (!rivals.length && !alone) return out;
     const n = s.night, income = S.forecast(s, p).gold;
 
     // Choose a victim: a Wonder in progress first, then the weakest city.
     const score = (o) => (o.wonder.pending ? -900 : 0) - o.wonder.stage * 300 + o.hp + worth(o) / 25 + ((o.id - id + s.players.length) % s.players.length) * 4;
-    const foe = rivals.slice().sort((a, b) => score(a) - score(b))[0];
-    act("target", { p: foe.id });
+    const foe = rivals.slice().sort((a, b) => score(a) - score(b))[0] || null;
+    if (foe) act("target", { p: foe.id });
 
     for (const b of p.buildings.slice()) if (b.broken) act("repair", { id: b.id });
 
     // Gold held back for the next attack.
-    const canSend = n >= style.lair && style.army > 0, beat = n % style.pulse;
+    const canSend = foe && n >= style.lair && style.army > 0, beat = n % style.pulse;
     const strike = canSend && !beat;
-    const purse = income * style.army * (foe.wonder.stage + (foe.wonder.pending ? 1 : 0) > 0 ? 1.6 : 1);
+    const purse = income * style.army * (foe && (foe.wonder.stage || foe.wonder.pending) ? 1.6 : 1);
     let held = canSend ? Math.min(p.gold * 0.8, purse * (beat || style.pulse)) : 0;
     const free = () => p.gold - held;
 
@@ -87,13 +87,14 @@
 
     // --- defense: walls, towers, tiers and tower skills compete on value ---
     const hurtLast = p.report ? p.report.lost : 0;
-    const raid = rivals.reduce((a, o) => a + (S.levelOf(o, "lair") ? S.forecast(s, o).gold : 0), 0) / rivals.length * TUNE.raid * S.nightHp(n);
+    const raid = rivals.reduce((a, o) => a + (S.levelOf(o, "lair") ? S.forecast(s, o).gold : 0), 0) / Math.max(1, rivals.length) * TUNE.raid * S.nightHp(n);
     const spentOn = (t) => p.towers.reduce((a, o) => a + (o.type === t ? o.spent : 0), 0);
     const strength = () => Object.keys(SHARE).reduce((a, t) => a + spentOn(t) * (1 + TUNE.skill * skills("t." + t)), 0);
     // A Wonder makes every attacker tougher, so a city that means to build one arms for that first.
-    const w = S.wonderCost(p), dream = w && n >= Math.max(FROM.wonder, style.wonder) && !p.wonder.pending && (w.gold < income * TUNE.reach || n >= style.wonder + 6);
-    const siege = S.lure(p) + (dream ? R.WONDER_LURE : 0);
-    const need = (power34((threat(n) + raid) * siege) * TUNE.guard + 80) * style.guard * (1 + Math.min(1, hurtLast / 12));
+    const w = S.wonderCost(p), dream = w && !alone && n >= Math.max(FROM.wonder, style.wonder) && !p.wonder.pending && (w.gold < income * TUNE.reach || n >= style.wonder + 6);
+    const crowd = alone ? S.pack(s, p).reduce((a, q) => a + q[1], 0) / Math.max(1, S.freePack(n).reduce((a, q) => a + q[1], 0)) : 1;
+    const siege = S.grind(s) * (S.lure(p) + (dream ? R.WONDER_LURE : 0));
+    const need = (power34((threat(n) * crowd + raid) * siege) * TUNE.guard + 80) * style.guard * (1 + Math.min(1, hurtLast / 12));
     const ws = () => S.levelOf(p, "workshop");
     // Free wall spots, best first: those with the most of the monsters' route in reach.
     function posts(range) {
@@ -138,9 +139,7 @@
     for (let i = 0; i < 90 && strength() < need && free() > floor; i++) if (!defend()) break;
 
     // --- army ---
-    if (n >= style.lair) goal("lair", 1);
-    if (n >= style.lair + 3) goal("lair", 2);
-    if (n >= style.lair + 6) goal("lair", 3);
+    if (foe) for (const [day, level] of [[0, 1], [3, 2], [6, 3]]) if (n >= style.lair + day) goal("lair", level);
     let parched = false; // the army was limited by water, not gold
     const lair = S.levelOf(p, "lair");
     if (lair && strike) {

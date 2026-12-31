@@ -188,7 +188,7 @@ test("killing a monster pays its share of the price", () => {
   const s = make(), p = s.players[0]; rich(p);
   for (let x = 2; x < 12; x++) if (x !== 6) cmd(s, 0, "place", { t: "ballista", x, y: 5 });
   until(s, () => s.phase === "night"); const g = p.gold; until(s, () => p.stats.kills > 0);
-  assert.ok(Math.abs(p.gold - g - p.stats.kills * data.MONSTERS.jackal.cost * R.BOUNTY) < 1e-6);
+  assert.equal(p.gold - g, p.stats.kills * Math.round(data.MONSTERS.jackal.cost * R.BOUNTY));
 });
 
 test("a version 1 save converts, refunds what was removed, and plays on", () => {
@@ -198,7 +198,7 @@ test("a version 1 save converts, refunds what was removed, and plays on", () => 
   const p = s.players[0];
   p.skills["city.3a"] = 1; p.buildings.push({ id: 9999, type: "cistern", x: 13, y: 19, level: 2, broken: false, spent: 150 });
   const g = p.gold, towers = p.towers.length, up = sim.upgradeSave(JSON.parse(JSON.stringify(s))), q = up.players[0];
-  assert.equal(up.v, 2); assert.equal(q.essence, undefined); assert.equal(q.towers.length, towers);
+  assert.equal(up.v, 3); assert.equal(q.essence, undefined); assert.equal(q.towers.length, towers);
   assert.equal(q.gold, g + 20 * R.SKILL_GOLD + data.NODES["city.3a"].cost + 150);
   assert.ok(!q.skills["city.3a"] && !q.buildings.some((b) => b.type === "cistern"));
   while (up.night < 6 && !up.over) sim.step(up, ai.commands(up));
@@ -231,8 +231,8 @@ test("each Wonder stage, standing or rising, makes monsters attacking that city 
     return p.monsters[0].max / s.players[1].monsters[0].max;
   };
   assert.equal(hp(0, false), 1);
-  assert.ok(Math.abs(hp(0, true) - 1 - R.WONDER_LURE) < 1e-9);
-  assert.ok(Math.abs(hp(2, true) - 1 - 3 * R.WONDER_LURE) < 1e-9);
+  assert.ok(Math.abs(hp(0, true) - 1 - R.WONDER_LURE) < 2e-3);
+  assert.ok(Math.abs(hp(2, true) - 1 - 3 * R.WONDER_LURE) < 2e-3);
 });
 
 test("the simulation uses no clock, chance, trigonometry or power functions", () => {
@@ -241,4 +241,99 @@ test("the simulation uses no clock, chance, trigonometry or power functions", ()
     const src = fs.readFileSync(__dirname + "/../js/" + f + ".js", "utf8").replace(/\/\/.*$/gm, "");
     assert.doesNotMatch(src, /Math\.(random|sin|cos|tan|atan2?|pow|exp|log|hypot)|\*\*|Date|performance|document/);
   }
+});
+
+// ---- whole numbers, statistics, teams, survival ----
+const match = (seed, teams, mode, diff) => sim.create({ seed, mode, difficulty: diff, players: teams.map((team, i) => ({ name: "P" + i, team, ai: ["raider", "builder", "turtle"][i % 3] })) });
+const run = (s, each) => { while (!s.over && s.night < 60) { sim.step(s, ai.commands(s)); if (each) each(s); } return s; };
+
+test("gold, water, health and damage are whole numbers through a whole match", () => {
+  for (const s of [match(11, [0, 1, 2]), match(12, [0, 0, 1, 1]), match(13, [0, 0], "survival")]) run(s, () => {
+    if (s.tick % 7) return;
+    for (const p of s.players) {
+      for (const k of ["gold", "water", "hp", "tribute"]) assert.ok(Number.isInteger(p[k]), k + " " + p[k]);
+      for (const m of p.monsters) for (const k of ["hp", "max", "pd", "bd"]) assert.ok(Number.isInteger(m[k]), k + " " + m[k]);
+      JSON.stringify([p.stats, p.report], (k, v) => { if (typeof v === "number") assert.ok(Number.isInteger(v), k + " " + v); return v; });
+    }
+  });
+});
+
+test("the books balance: start gold + earned - spent is the gold in hand", () => {
+  const sum = (o) => Object.values(o).reduce((a, b) => a + b, 0);
+  for (const seed of [21, 22, 23]) {
+    const s = run(match(seed, [0, 1, 2]));
+    for (const p of s.players) {
+      assert.equal(R.START.gold + sum(p.stats.earned) - sum(p.stats.spent), p.gold);
+      assert.equal(sum(p.stats.killsBy), p.stats.kills); assert.equal(sum(p.stats.sentBy), p.stats.sent);
+      assert.ok(sum(p.stats.dmg) > 0 && p.stats.hist.length >= 5);
+    }
+  }
+});
+
+test("teammates cannot be attacked, attacks come only from enemies, and the team wins together", () => {
+  const s = match(31, [0, 0, 1, 1]);
+  assert.match(sim.check(s, { player: 0, type: "target", args: { p: 1 } }), /rival/);
+  assert.equal(sim.check(s, { player: 0, type: "target", args: { p: 2 } }), null);
+  run(s, () => { for (const p of s.players) for (const m of p.monsters) assert.notEqual(s.players[m.from].team, p.team); });
+  assert.ok(s.over); assert.equal(s.over.team, s.players[s.over.winner].team);
+  if (s.over.how === "conquest") assert.ok(s.players.filter((p) => p.alive).every((p) => p.team === s.over.team));
+});
+
+test("gold can be sent to a living teammate by day only", () => {
+  const s = sim.create({ seed: 1, players: [{ name: "A", team: 0 }, { name: "B", team: 0 }, { name: "C", team: 1 }] }), [a, b] = s.players;
+  assert.equal(cmd(s, 0, "gift", { p: 1, n: 100 }), null);
+  assert.deepEqual([a.gold, b.gold], [R.START.gold - 100, R.START.gold + 100]);
+  for (const args of [{ p: 2, n: 1 }, { p: 0, n: 1 }, { p: 1, n: -5 }, { p: 1, n: 1e9 }, { p: 1, n: 1.5 }, { p: 9, n: 1 }]) assert.ok(cmd(s, 0, "gift", args), JSON.stringify(args));
+  until(s, () => s.phase === "night"); assert.match(cmd(s, 0, "gift", { p: 1, n: 1 }), /day/);
+});
+
+test("ready can be taken back", () => {
+  const s = make(); for (let i = 0; i < 30; i++) sim.step(s, []);
+  cmd(s, 0, "ready"); cmd(s, 0, "ready", { on: false }); cmd(s, 1, "ready"); assert.equal(s.phase, "day");
+  cmd(s, 0, "ready"); assert.equal(s.phase, "night");
+});
+
+test("survival has no attackers, Wonder or lair, and ends with the last city", () => {
+  const s = match(41, [0, 1, 2], "survival");
+  assert.ok(s.players.every((p) => p.team === 0));
+  s.players[0].gold = 1e5;
+  assert.ok(sim.check(s, { player: 0, type: "wonder", args: {} })); assert.ok(sim.check(s, { player: 0, type: "build", args: { b: "lair", x: 2, y: 17 } }));
+  run(s); assert.equal(s.over.how, "survival"); assert.equal(s.over.winner, -1);
+  assert.ok(s.players.every((p) => !p.alive && p.stats.sent === 0)); assert.equal(s.over.night, Math.max(...s.players.map((p) => p.diedOn)));
+  const one = match(41, [0], "survival"); run(one); assert.ok(one.over.night > 3);
+});
+
+test("a fallen survival city passes half of its waves to the others", () => {
+  const s = match(43, [0, 1], "survival"), n = (q) => sim.pack(q, q.players[0]).reduce((a, x) => a + x[1], 0); s.night = 9;
+  const before = n(s); s.players[1].alive = false; assert.ok(Math.abs(n(s) / before - 1 - R.SURVIVAL.share) < 0.06);
+});
+
+test("an AI can stand in for a person and hand the city back", () => {
+  const s = make({ difficulty: "hard" }), p = s.players[0], income = sim.forecast(s, p).gold;
+  cmd(s, 0, "control", { ai: "turtle" }); assert.equal(sim.forecast(s, p).gold, income, "no AI bonus for a stand-in");
+  until(s, () => s.phase === "night"); while (s.phase !== "day") sim.step(s, []);
+  for (let i = 0; i < 3; i++) sim.step(s, ai.commands(s)); assert.ok(p.towers.length > 5);
+  cmd(s, 0, "control", { ai: null }); assert.equal(p.ai, null);
+});
+
+test("standings put the winning side first and award winners are real", () => {
+  for (const s of [match(51, [0, 1, 2]), match(52, [0, 0, 1, 1]), match(53, [0, 1], "survival")]) {
+    run(s); const st = DTD.score.standings(s), aw = DTD.score.awards(s);
+    assert.equal(st.flatMap((o) => o.cities).length, s.players.length);
+    if (s.over.winner >= 0) assert.equal(st[0].team, s.over.team);
+    for (let i = 1; i < st.length; i++) assert.equal(st[i].place, i + 1);
+    assert.ok(aw.length >= 3 && aw.every((a) => s.players[a.player] && Number.isInteger(a.value)));
+  }
+});
+
+test("a secret attack revealed at nightfall gives the same state as one made in the open", () => {
+  const base = bots(9); while (base.night < 9) sim.step(base, ai.commands(base));
+  for (const p of base.players) { p.ai = null; p.gold = 5000; p.water = 500; }
+  base.players[0].buildings.push({ id: 9000, type: "lair", x: 1, y: 19, level: 3, broken: false, spent: 100 });
+  const a = JSON.parse(JSON.stringify(base)), b = JSON.parse(JSON.stringify(base));
+  const tail = ["scarab", "jackal"].map((m) => ({ player: 0, type: "queue", args: { m, n: 7 } }));
+  sim.step(a, [...tail, { player: 0, type: "target", args: { p: 2 } }]); sim.step(b, []);
+  while (a.left > 1) { sim.step(a, []); sim.step(b, []); }
+  sim.step(a, []); sim.step(b, [{ player: 0, type: "orders", args: { q: { jackal: 7, scarab: 7 }, target: 2 } }]);
+  assert.equal(a.phase, "night"); assert.equal(sim.hash(a), sim.hash(b));
 });

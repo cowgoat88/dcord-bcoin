@@ -27,8 +27,13 @@
     WONDER_LURE: 0.12,                // extra health of all monsters attacking a city, per Wonder stage standing or rising
     WONDER_CRACK: 20,                 // city health lost in one night that ruins the current stage
     TIER_DMG: [1.7, 3.4, 5.2], TIER_RANGE: [0, 0.3, 0.6], TIER_COST: [0, 0.65, 1.1],
+    PULSE: 5,                         // poison, burning and dawn hit every this many ticks
+    SURVIVAL: { more: 0.05, hp: 1.1, boss: 5, share: 0.5 }, // extra monsters per night; health factor that compounds nightly; boss every n nights; share of a fallen city's wave that moves on
     AI_INCOME: { easy: 0.8, normal: 1, hard: 1.25 }
   };
+
+  // One color per seat, used on the city strip and in the charts. Checked for color blindness.
+  const COLORS = ["#188a70", "#ae3432", "#6944c7", "#248aec", "#be6da4", "#ab7827"];
 
   // Damage type against armor type.
   const ARMOR = {
@@ -37,25 +42,25 @@
     magic: { light: 0.6, armored: 1, spirit: 1.4 }
   };
 
-  // cd is in ticks; ws = Workshop level required. The dune is a wall: it blocks and does nothing else.
+  // Damage and monster health are large whole numbers, so that rounding never matters. cd is in ticks; ws = Workshop level required. The dune is a wall: it blocks and does nothing else.
   const TOWERS = {
     dune: { name: "Sand dune", cost: 10, wall: true, range: 0, ws: 0, desc: "A cheap barrier. Monsters walk around it. Drag to place a line, and build towers on top later." },
-    ballista: { name: "Ballista", cost: 65, dmg: 12, range: 3.4, cd: 16, type: "pierce", air: true, ground: true, ws: 0, desc: "Long-range bolts. Hits flyers." },
-    mortar: { name: "Sand mortar", cost: 125, dmg: 22, range: 4.2, cd: 40, splash: 1.1, type: "blast", ground: true, ws: 0, desc: "Splash damage. Ground only." },
-    obelisk: { name: "Mirage obelisk", cost: 105, dmg: 3, range: 2.2, cd: 10, slow: 0.3, slowT: 20, type: "magic", ground: true, ws: 0, desc: "Slows everything around it." },
-    nest: { name: "Scorpion nest", cost: 115, dmg: 5, range: 2.8, cd: 20, poison: 4, poisonT: 80, stacks: 5, type: "pierce", ground: true, ws: 1, desc: "Poison that stacks on one target." },
-    mirror: { name: "Sun mirror", cost: 160, dmg: 3, range: 3, cd: 4, ramp: 0.06, rampMax: 2.5, type: "magic", ground: true, ws: 1, desc: "A beam that burns hotter the longer it holds." },
-    spire: { name: "Storm spire", cost: 250, dmg: 30, range: 3.6, cd: 28, chain: 3, chainR: 2.2, type: "magic", air: true, ground: true, ws: 2, desc: "Lightning that jumps. Hits flyers." }
+    ballista: { name: "Ballista", cost: 65, dmg: 120, range: 3.4, cd: 16, type: "pierce", air: true, ground: true, ws: 0, desc: "Long-range bolts. Hits flyers." },
+    mortar: { name: "Sand mortar", cost: 125, dmg: 220, range: 4.2, cd: 40, splash: 1.1, type: "blast", ground: true, ws: 0, desc: "Splash damage. Ground only." },
+    obelisk: { name: "Mirage obelisk", cost: 105, dmg: 30, range: 2.2, cd: 10, slow: 0.3, slowT: 20, type: "magic", ground: true, ws: 0, desc: "Slows everything around it." },
+    nest: { name: "Scorpion nest", cost: 115, dmg: 50, range: 2.8, cd: 20, poison: 40, poisonT: 80, stacks: 5, type: "pierce", ground: true, ws: 1, desc: "Poison that stacks on one target." },
+    mirror: { name: "Sun mirror", cost: 160, dmg: 30, range: 3, cd: 4, ramp: 0.06, rampMax: 2.5, type: "magic", ground: true, ws: 1, desc: "A beam that burns hotter the longer it holds." },
+    spire: { name: "Storm spire", cost: 250, dmg: 300, range: 3.6, cd: 28, chain: 3, chainR: 2.2, type: "magic", air: true, ground: true, ws: 2, desc: "Lightning that jumps. Hits flyers." }
   };
 
   // speed is tiles per second; lair = Lair level required.
   const MONSTERS = {
-    jackal: { name: "Jackal", cost: 3, water: 1, hp: 38, speed: 1.7, armor: "light", leak: 1, lair: 1, desc: "Cheap and fast. Best in packs." },
-    scarab: { name: "Scarab", cost: 10, water: 2, hp: 135, speed: 0.85, armor: "armored", leak: 2, lair: 1, desc: "Slow, thick shell." },
-    vulture: { name: "Vulture", cost: 14, water: 2, hp: 62, speed: 1.2, armor: "light", fly: true, leak: 2, lair: 2, desc: "Flies straight over the maze." },
-    mummy: { name: "Mummy", cost: 14, water: 2, hp: 130, speed: 0.85, armor: "spirit", revive: 0.5, leak: 3, lair: 2, desc: "Rises again once." },
-    djinn: { name: "Djinn", cost: 14, water: 3, hp: 190, speed: 1.05, armor: "spirit", blink: 2, blinkCd: 80, leak: 4, lair: 3, desc: "Blinks forward along the path." },
-    sandworm: { name: "Sandworm", cost: 62, water: 12, hp: 1300, speed: 0.55, armor: "armored", stunR: 1.7, stunCd: 70, stunT: 30, leak: 12, lair: 3, desc: "Boss. Silences nearby towers." }
+    jackal: { name: "Jackal", cost: 3, water: 1, hp: 380, speed: 1.7, armor: "light", leak: 1, lair: 1, desc: "Cheap and fast. Best in packs." },
+    scarab: { name: "Scarab", cost: 10, water: 2, hp: 1350, speed: 0.85, armor: "armored", leak: 2, lair: 1, desc: "Slow, thick shell." },
+    vulture: { name: "Vulture", cost: 14, water: 2, hp: 620, speed: 1.2, armor: "light", fly: true, leak: 2, lair: 2, desc: "Flies straight over the maze." },
+    mummy: { name: "Mummy", cost: 14, water: 2, hp: 1300, speed: 0.85, armor: "spirit", revive: 0.5, leak: 3, lair: 2, desc: "Rises again once." },
+    djinn: { name: "Djinn", cost: 14, water: 3, hp: 1900, speed: 1.05, armor: "spirit", blink: 2, blinkCd: 80, leak: 4, lair: 3, desc: "Blinks forward along the path." },
+    sandworm: { name: "Sandworm", cost: 62, water: 12, hp: 13000, speed: 0.55, armor: "armored", stunR: 1.7, stunCd: 70, stunT: 30, leak: 12, lair: 3, desc: "Boss. Silences nearby towers." }
   };
 
   // Arrays are indexed by level - 1.
@@ -240,5 +245,5 @@
   // First day on which a guided game shows each piece. AI cities keep to the same days.
   const UNLOCK = { skills: 2, workshop: 3, bazaar: 3, lair: 4, wonder: 6 };
 
-  DTD.data = { TPS, RULES, ARMOR, TOWERS, MONSTERS, BUILDINGS, WONDER, WAVES, TREES, NODES, UNLOCK };
+  DTD.data = { TPS, RULES, COLORS, ARMOR, TOWERS, MONSTERS, BUILDINGS, WONDER, WAVES, TREES, NODES, UNLOCK };
 })(typeof globalThis !== "undefined" ? globalThis : this);
