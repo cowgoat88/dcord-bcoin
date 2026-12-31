@@ -313,7 +313,7 @@
   }
 
   // ---- frame -----------------------------------------------------------------------
-  // view: { me, alpha, dt, tab, hover, tool, sel }
+  // view: { me (the city on screen), alpha, dt, tab, hover, tool, sel, pending }
   function frame(s, view) {
     const c = ctx, p = s.players[view.me];
     if (!still) clock += view.dt;
@@ -379,6 +379,11 @@
     if (dusk > 0.01) night(p, view, oy);
     c.setTransform(scale, 0, 0, scale, sx, -oy);
     drawFx(view.dt);
+    for (const g of view.pending || []) { // orders the server has not confirmed yet
+      c.save(); c.globalAlpha = 0.45; c.translate(g.x * U, g.y * U);
+      if (g.b) BUILD[g.b](c, 1); else if (D.TOWERS[g.t].wall) drawDune(c, {}); else drawTower(c, g.t, 1, -Math.PI / 2, 0, 0);
+      c.restore();
+    }
     drawCursor(s, p, view);
   }
 
@@ -419,7 +424,8 @@
     c.save(); c.globalAlpha = 0.75; c.translate(x * U, y * U); if (tower) drawTower(c, tool.key, 1, -Math.PI / 2, 0, 0); else BUILD[tool.key](c, 1); c.restore();
   }
 
-  function reset() { fx = []; prev = new Map(); angles.clear(); shake = 0; dusk = 0; }
+  // soft: another city comes on screen, but the time of day stays.
+  function reset(soft) { fx = []; prev = new Map(); angles.clear(); shake = 0; if (!soft) dusk = 0; }
 
   DTD.render = { init, resize, toTile, frame, absorb, snapshot, icon, reset };
 })(typeof globalThis !== "undefined" ? globalThis : this);

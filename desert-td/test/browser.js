@@ -102,7 +102,31 @@ const kind = process.argv[2] || "desktop", out = process.argv[3];
   await page.click("[data-act=new]"); await wait(300); assert.equal(await seen("[data-act=tab]"), 5, "everything from day 1"); assert.equal(await seen(".tool"), 7);
   // A save from version 1 opens.
   await G(() => { const s = JSON.parse(JSON.stringify(DTD.game.state)); s.v = 1; s.ev = []; s.players.forEach((p) => { p.essence = 10; }); DTD.game.stop(); DTD.game.state = null; localStorage.setItem("duneBastion.save.v1", JSON.stringify(s)); });
-  await page.reload(); await wait(300); await page.click("[data-act=resume]"); await wait(300); assert.equal(await G(() => DTD.game.state.v), 2, "old save converted");
+  await page.reload(); await wait(300); await page.click("[data-act=resume]"); await wait(300); assert.equal(await G(() => DTD.game.state.v), 3, "old save converted");
+  // Watching: by hand by day, and on its own once the own gate is quiet at night.
+  await G(() => { const g = DTD.game; g.start({ rivals: 2, difficulty: "normal", all: true }); DTD.ui.begin(); const s = g.state; while (s.night < 9) { s.players[0].ai = "turtle"; DTD.sim.step(s, DTD.ai.commands(s)); } s.players[0].ai = null; });
+  await wait(300); assert.equal(await seen("#cities button"), 3, "a chip for each city");
+  await page.click('#cities [data-v="1"]'); await wait(400);
+  assert.equal(await G(() => DTD.view.me), 1); assert.ok(await page.locator("#watch").isVisible());
+  { const t = await G(() => { const t = DTD.game.state.players[1].towers.find((t) => !t.wall && t.y < 13); return [t.x, t.y]; }); await tile(...t); await wait(250); }
+  assert.ok(await page.locator("#body", { hasText: "of 3." }).count(), "a rival tower shows its tier"); assert.equal(await seen("#body .buy"), 0, "nothing to buy there");
+  await shot("13-watch"); await page.click("[data-act=home]"); await wait(200); assert.equal(await G(() => DTD.view.me), 0);
+  await page.click("[data-act=tab][data-k=rivals]"); await wait(200); await shot("14-rivals");
+  await page.click("[data-act=ready]"); await wait(300);
+  await G(() => { const p = DTD.game.state.players[0]; p.monsters = []; p.spawn = []; }); await wait(700);
+  assert.notEqual(await G(() => DTD.view.me), 0, "the view follows the fight"); await shot("15-follow");
+  // The own city falls: keep watching, then skip to the result.
+  await G(() => { const s = DTD.game.state, p = s.players[0]; p.hp = 1; p.spawn = [["jackal", 1]]; p.towers = []; p.flow = DTD.path.field([]); DTD.game.speed = 3; });
+  await page.waitForFunction(() => !DTD.game.state.players[0].alive, null, { timeout: 30000 }); await wait(300); await shot("16-fallen");
+  await page.click("[data-act=skip]"); await wait(2600); assert.ok(await page.locator("#end .podium li").count() >= 2); await shot("17-end");
+  await page.hover('.chart[data-chart="value"]'); await wait(100); assert.ok(await page.locator(".hint").first().isVisible(), "hover shows the night's numbers");
+  if (out) { await G(() => { const e = document.getElementById("end"); e.scrollTop = e.querySelector(".chart").offsetTop - 80; }); await wait(200); await shot("18-charts"); await G(() => { const e = document.getElementById("end"); e.scrollTop = 1e5; }); await wait(200); await shot("19-table"); }
+  assert.ok(await G(() => document.documentElement.scrollWidth - innerWidth) <= 0, "no sideways scroll at the end");
+  // Survival, alone.
+  await page.click("#end [data-act=menu]"); await wait(200); await page.click('[data-act=setup][data-v=survival]'); await wait(150); await shot("20-survival-menu");
+  await page.click("[data-act=new]"); await wait(300); assert.equal(await seen("[data-act=tab]"), 3, "no monsters and no rivals tab"); assert.equal(await seen("#cities button"), 0);
+  await G(() => { DTD.game.state.players[0].hp = 1; DTD.game.speed = 3; }); await wait(900); await page.click("[data-act=ready]");
+  await page.waitForFunction(() => DTD.game.state.over, null, { timeout: 40000 }); await wait(1500); assert.ok(await page.locator("#end .hero").count()); await shot("21-survival-end");
   assert.deepEqual(errors, [], "no console errors");
   console.log(`${kind}: ok, ${fps.toFixed(0)} frames per second in a late night (software rendering)`);
   await b.close();

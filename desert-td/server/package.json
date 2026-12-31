@@ -1,0 +1,9 @@
+{
+  "name": "dune-bastion-server",
+  "private": true,
+  "description": "Serves Dune Bastion and runs its online matches",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=20" },
+  "dependencies": { "ws": "^8.18.0" }
+}

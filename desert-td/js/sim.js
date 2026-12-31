@@ -651,15 +651,18 @@
       s.ev.push({ k: "news", text: p.name + " has fallen" });
     }
     if (survival(s)) { if (!alive.length) finish(s, null, "survival"); }
-    else if (alive.every((o) => o.team === alive[0].team)) finish(s, alive.slice().sort((a, b) => b.hp - a.hp || a.id - b.id)[0], "conquest");
+    else if (alive.every((o) => o.team === alive[0].team)) {
+      for (const p of alive) { p.stats.worst = Math.max(p.stats.worst, p.stats.lastLeak); p.stats.hist.push([value(p), p.hp, 0]); }
+      finish(s, alive.slice().sort((a, b) => b.hp - a.hp || a.id - b.id)[0], "conquest");
+    }
   }
 
   function step(s, commands) {
     s.ev = [];
     if (s.over) return s;
-    for (const c of commands || []) {
+    for (const [i, c] of (commands || []).entries()) {
       const no = c.tick !== undefined && c.tick !== s.tick ? "Late command" : run(s, c, false);
-      if (no) s.ev.push({ k: "no", p: c.player, text: no });
+      if (no) s.ev.push({ k: "no", p: c.player, text: no, i });
     }
     s.tick++;
     s.left--;
