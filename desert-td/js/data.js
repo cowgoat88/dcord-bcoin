@@ -9,21 +9,23 @@
     W: 14, H: 20, FIELD: 15,          // board size; rows 0..FIELD-1 are desert, the rest is city
     GATES: [6, 7],                    // columns of both the desert entry and the city gate
     DAY: 60 * TPS, NIGHT: 60 * TPS,
-    START: { gold: 450, water: 60, essence: 10 },
-    CITY_HP: 100, REGEN: 2,           // regen is applied each morning
+    START: { gold: 600, water: 60 },
+    CITY_HP: 120, REGEN: 2,           // regen is applied each morning
     BASE_INCOME: 100, BASE_WATER: 12, BASE_STORE: 120,
-    TAX: 3, MARKET_CAP: 0.6, THIRST: 0.5,          // gold and water per citizen per day
+    TAX: 4, MARKET_CAP: 0.6, THIRST: 0.5,          // gold and water per citizen per day
     GROWTH: 0.5,                     // share of housing filled per day
     SELL: 0.75, RAZE: 0.5, REPAIR: 0.25,
     COST_STEP: 1.07,                   // each further building of a type costs this much more
-    TRIBUTE_RATE: 0.34, TRIBUTE_SOFT: 2500,
+    BOUNTY: 0.3,                      // share of a monster's price paid to whoever kills it
+    SKILL_GOLD: 5,                    // gold per point of skill cost in the trees below
+    TRIBUTE_RATE: 1.1, TRIBUTE_SOFT: 600,
     QUEUE_CAP: [0, 30, 60, 90],       // by Lair level
     SPAWN_GAP: 12, SPAWN_WINDOW: 480, // ticks between spawns; window that a wave is squeezed into
-    HP_GROWTH: 0.08, HP_CURVE: 0.025, // per-night monster health scaling: 1 + g*n + c*n*n
+    HP_GROWTH: 0.08, HP_CURVE: 0.028, // per-night monster health scaling: 1 + g*n + c*n*n
     DAWN_SPEED: 2, DAWN_BURN: 0.02,   // dawn: speed multiplier, share of max health lost per second
     MAX_BREAK: 3,                     // buildings knocked out per night at most
     WONDER_CRACK: 20,                 // city health lost in one night that ruins the current stage
-    TIER_DMG: [1, 2, 3.8], TIER_RANGE: [0, 0.3, 0.6], TIER_COST: [0, 1.1, 2.2],
+    TIER_DMG: [1.7, 3.4, 5.2], TIER_RANGE: [0, 0.3, 0.6], TIER_COST: [0, 0.65, 1.1],
     AI_INCOME: { easy: 0.8, normal: 1, hard: 1.25 }
   };
 
@@ -34,41 +36,40 @@
     magic: { light: 0.6, armored: 1, spirit: 1.4 }
   };
 
-  // cd is in ticks; ws = Workshop level required.
+  // cd is in ticks; ws = Workshop level required. The dune is a wall: it blocks and does nothing else.
   const TOWERS = {
-    ballista: { name: "Ballista", cost: 35, dmg: 12, range: 3.4, cd: 16, type: "pierce", air: true, ground: true, ws: 0, desc: "Long-range bolts. Hits flyers." },
-    mortar: { name: "Sand mortar", cost: 70, dmg: 22, range: 4.2, cd: 40, splash: 1.1, type: "blast", ground: true, ws: 0, desc: "Splash damage. Ground only." },
-    obelisk: { name: "Mirage obelisk", cost: 60, dmg: 3, range: 2.2, cd: 10, slow: 0.3, slowT: 20, type: "magic", ground: true, ws: 0, desc: "Slows everything around it." },
-    nest: { name: "Scorpion nest", cost: 65, dmg: 5, range: 2.8, cd: 20, poison: 4, poisonT: 80, stacks: 5, type: "pierce", ground: true, ws: 1, desc: "Poison that stacks on one target." },
-    mirror: { name: "Sun mirror", cost: 90, dmg: 3, range: 3, cd: 4, ramp: 0.06, rampMax: 2.5, type: "magic", ground: true, ws: 1, desc: "A beam that burns hotter the longer it holds." },
-    spire: { name: "Storm spire", cost: 140, dmg: 30, range: 3.6, cd: 28, chain: 3, chainR: 2.2, type: "magic", air: true, ground: true, ws: 2, desc: "Lightning that jumps. Hits flyers." }
+    dune: { name: "Sand dune", cost: 10, wall: true, range: 0, ws: 0, desc: "A cheap barrier. Monsters walk around it. Drag to place a line, and build towers on top later." },
+    ballista: { name: "Ballista", cost: 65, dmg: 12, range: 3.4, cd: 16, type: "pierce", air: true, ground: true, ws: 0, desc: "Long-range bolts. Hits flyers." },
+    mortar: { name: "Sand mortar", cost: 125, dmg: 22, range: 4.2, cd: 40, splash: 1.1, type: "blast", ground: true, ws: 0, desc: "Splash damage. Ground only." },
+    obelisk: { name: "Mirage obelisk", cost: 105, dmg: 3, range: 2.2, cd: 10, slow: 0.3, slowT: 20, type: "magic", ground: true, ws: 0, desc: "Slows everything around it." },
+    nest: { name: "Scorpion nest", cost: 115, dmg: 5, range: 2.8, cd: 20, poison: 4, poisonT: 80, stacks: 5, type: "pierce", ground: true, ws: 1, desc: "Poison that stacks on one target." },
+    mirror: { name: "Sun mirror", cost: 160, dmg: 3, range: 3, cd: 4, ramp: 0.06, rampMax: 2.5, type: "magic", ground: true, ws: 1, desc: "A beam that burns hotter the longer it holds." },
+    spire: { name: "Storm spire", cost: 250, dmg: 30, range: 3.6, cd: 28, chain: 3, chainR: 2.2, type: "magic", air: true, ground: true, ws: 2, desc: "Lightning that jumps. Hits flyers." }
   };
 
   // speed is tiles per second; lair = Lair level required.
   const MONSTERS = {
-    jackal: { name: "Jackal", cost: 4, water: 1, hp: 38, speed: 1.7, armor: "light", leak: 1, ess: 0.6, lair: 1, desc: "Cheap and fast. Best in packs." },
-    scarab: { name: "Scarab", cost: 11, water: 2, hp: 135, speed: 0.85, armor: "armored", leak: 2, ess: 1.4, lair: 1, desc: "Slow, thick shell." },
-    vulture: { name: "Vulture", cost: 12, water: 2, hp: 62, speed: 1.2, armor: "light", fly: true, leak: 2, ess: 1.6, lair: 2, desc: "Flies straight over the maze." },
-    mummy: { name: "Mummy", cost: 18, water: 2, hp: 130, speed: 0.85, armor: "spirit", revive: 0.5, leak: 3, ess: 2, lair: 2, desc: "Rises again once." },
-    djinn: { name: "Djinn", cost: 27, water: 3, hp: 190, speed: 1.05, armor: "spirit", blink: 2, blinkCd: 80, leak: 4, ess: 3, lair: 3, desc: "Blinks forward along the path." },
-    sandworm: { name: "Sandworm", cost: 145, water: 12, hp: 1300, speed: 0.55, armor: "armored", stunR: 1.7, stunCd: 70, stunT: 30, leak: 12, ess: 14, lair: 3, desc: "Boss. Silences nearby towers." }
+    jackal: { name: "Jackal", cost: 3, water: 1, hp: 38, speed: 1.7, armor: "light", leak: 1, lair: 1, desc: "Cheap and fast. Best in packs." },
+    scarab: { name: "Scarab", cost: 10, water: 2, hp: 135, speed: 0.85, armor: "armored", leak: 2, lair: 1, desc: "Slow, thick shell." },
+    vulture: { name: "Vulture", cost: 14, water: 2, hp: 62, speed: 1.2, armor: "light", fly: true, leak: 2, lair: 2, desc: "Flies straight over the maze." },
+    mummy: { name: "Mummy", cost: 14, water: 2, hp: 130, speed: 0.85, armor: "spirit", revive: 0.5, leak: 3, lair: 2, desc: "Rises again once." },
+    djinn: { name: "Djinn", cost: 14, water: 3, hp: 190, speed: 1.05, armor: "spirit", blink: 2, blinkCd: 80, leak: 4, lair: 3, desc: "Blinks forward along the path." },
+    sandworm: { name: "Sandworm", cost: 62, water: 12, hp: 1300, speed: 0.55, armor: "armored", stunR: 1.7, stunCd: 70, stunT: 30, leak: 12, lair: 3, desc: "Boss. Silences nearby towers." }
   };
 
   // Arrays are indexed by level - 1.
   const BUILDINGS = {
     house: { name: "House", cost: [55, 90, 170], housing: [12, 27, 54], desc: "Homes for citizens, who pay tax and drink water." },
-    well: { name: "Well", cost: [50, 80, 150], water: [30, 62, 120], desc: "Draws water each day." },
-    cistern: { name: "Cistern", cost: [60, 90, 150], store: [120, 280, 520], water: [4, 8, 14], desc: "Raises water storage." },
+    well: { name: "Well", cost: [50, 80, 150], water: [30, 62, 120], store: [40, 110, 220], desc: "Draws and stores water." },
     bazaar: { name: "Bazaar", cost: [110, 180, 320], gold: [28, 62, 125], tax: [0.05, 0.1, 0.15], desc: "Daily gold and a tax bonus." },
-    observatory: { name: "Observatory", cost: [100, 190, 340], essence: [5, 12, 24], desc: "Essence each day, no fighting needed." },
     lair: { name: "Monster lair", cost: [90, 220, 480], max: 1, desc: "Breeds monsters to attack rivals. Each level unlocks two more." },
     workshop: { name: "Workshop", cost: [130, 320], max: 1, desc: "Unlocks tower tiers and new towers." }
   };
 
   const WONDER = [
-    { name: "Foundation", gold: 1000, water: 80, essence: 40 },
-    { name: "Colonnade", gold: 1700, water: 140, essence: 70 },
-    { name: "Golden dome", gold: 2500, water: 200, essence: 110 }
+    { name: "Foundation", gold: 1400, water: 80 },
+    { name: "Colonnade", gold: 2100, water: 140 },
+    { name: "Golden dome", gold: 2900, water: 200 }
   ];
 
   // Free pack that arrives every night, by night number (split between living rivals).
@@ -83,7 +84,7 @@
   ];
 
   // ---- skill trees -------------------------------------------------------
-  // node: { id, name, desc, cost, req, excl, fx }
+  // node: { id, name, desc, cost, req, excl, fx }; cost is in points, turned into gold at the end
   // fx entries: [stat, op, value] with op "mul" (x * v), "add" (x + v) or "set".
   const TREES = {};
 
@@ -228,12 +229,15 @@
     [["Fair tax", "+10% tax", [["tax", "mul", 1.1]], 14], ["Royal mint", "+15% tax", [["tax", "mul", 1.15]], 36]],
     [["Deep wells", "+20% water", [["water", "mul", 1.2]], 10], ["Drip gardens", "Citizens drink 25% less", [["thirst", "mul", 0.75]], 22]],
     [["Guild masons", "Buildings cost 10% less", [["buildCost", "mul", 0.9]], 14], ["Grand architects", "Wonder stages cost 15% less", [["wonderCost", "mul", 0.85]], 40]],
-    [["Star charts", "+30% observatory essence", [["obs", "mul", 1.3]], 14], ["Bone readers", "+20% essence from kills", [["killEss", "mul", 1.2]], 26]],
+    [["Scribes", "All skills cost 8% less", [["skillCost", "mul", 0.92]], 14], ["Great library", "All skills cost 12% less", [["skillCost", "mul", 0.88]], 26]],
     [["Tribute roads", "+15% tribute", [["tribute", "mul", 1.15]], 14], ["Caravan trade", "Bazaars earn 25% more", [["bazaar", "mul", 1.25]], 30]]
   ]);
 
   const NODES = {};
-  for (const k in TREES) for (const n of TREES[k].nodes) { n.tree = k; NODES[n.id] = n; }
+  for (const k in TREES) for (const n of TREES[k].nodes) { n.tree = k; n.cost = Math.round(n.cost * RULES.SKILL_GOLD); NODES[n.id] = n; }
 
-  DTD.data = { TPS, RULES, ARMOR, TOWERS, MONSTERS, BUILDINGS, WONDER, WAVES, TREES, NODES };
+  // First day on which a guided game shows each piece. AI cities keep to the same days.
+  const UNLOCK = { skills: 2, workshop: 3, bazaar: 3, lair: 4, wonder: 6 };
+
+  DTD.data = { TPS, RULES, ARMOR, TOWERS, MONSTERS, BUILDINGS, WONDER, WAVES, TREES, NODES, UNLOCK };
 })(typeof globalThis !== "undefined" ? globalThis : this);

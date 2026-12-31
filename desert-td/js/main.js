@@ -4,6 +4,7 @@
   const DTD = root.DTD;
   const S = DTD.sim, V = DTD.render, UI = DTD.ui, TPS = DTD.data.TPS;
   const KEY = "duneBastion.save.v1";
+  const PREFS = "duneBastion.setup";
   const NAMES = ["Qasr Amun", "Tel Zahra", "Wadi Karim", "Ur Sahra"];
   const STYLES = ["raider", "builder", "turtle"];
 
@@ -11,8 +12,8 @@
   let waiting = [], running = false, debt = 0;
 
   const store = {
-    get() { try { return localStorage.getItem(KEY); } catch (e) { return null; } },
-    set(v) { try { if (v === null) localStorage.removeItem(KEY); else localStorage.setItem(KEY, v); } catch (e) { /* storage is blocked: play on without saves */ } }
+    get(k) { try { return localStorage.getItem(k || KEY); } catch (e) { return null; } },
+    set(v, k) { try { if (v === null) localStorage.removeItem(k || KEY); else localStorage.setItem(k || KEY, v); } catch (e) { /* storage is blocked: play on without saves */ } }
   };
 
   const game = {
@@ -20,6 +21,11 @@
     log: [], // every command sent; with the seed it replays the match
     send(type, args) { waiting.push({ player: game.me, type, args: args || {} }); },
     saved: () => !!store.get(),
+    // Remembers the choices on the start screen. Without an argument, returns them.
+    prefs(o) {
+      if (o) return store.set(JSON.stringify(o), PREFS);
+      try { return JSON.parse(store.get(PREFS)) || {}; } catch (e) { return {}; }
+    },
     save() {
       const s = game.state;
       if (s && !s.over && s.players[game.me].alive) store.set(JSON.stringify(Object.assign({}, s, { ev: [] })));
@@ -28,15 +34,15 @@
       const seed = (Math.random() * 0x7fffffff) | 0, first = seed % 3;
       const players = [{ name: NAMES[0] }];
       for (let i = 0; i < o.rivals; i++) players.push({ name: NAMES[i + 1], ai: STYLES[(first + i) % 3] });
-      game.state = S.create({ seed, difficulty: o.difficulty, players });
+      game.state = S.create({ seed, difficulty: o.difficulty, guided: !o.all, players });
       game.log = []; waiting = []; debt = 0; game.speed = 1; game.paused = false; running = true;
       game.save();
     },
     resume() {
       if (!game.state || game.state.over || !game.state.players[game.me].alive) {
         try {
-          const s = JSON.parse(store.get());
-          if (!s || s.v !== 1) return false;
+          const s = S.upgradeSave(JSON.parse(store.get()));
+          if (!s) return false;
           game.state = s;
         } catch (e) { store.set(null); return false; }
         game.log = []; waiting = []; debt = 0;

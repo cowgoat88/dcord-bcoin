@@ -127,21 +127,11 @@
       rect(c, 9, 10, 3, 20, "#7a4a2c"); rect(c, 36, 10, 3, 20, "#7a4a2c"); poly(c, [5, 13, 24, 3, 43, 13], l > 1 ? "#1b8f8a" : "#a9562f"); line(c, [24, 11, 24, 26], "#4d2a1a", 1.5);
       if (l > 2) { disc(c, 24, 6, 3, "#ffd65c"); }
     },
-    cistern(c, l) {
-      const n = l === 3 ? 0 : 3 - l;
-      rect(c, 7, 24 + n, 34, 17 - n, "#b96b40"); oval(c, 24, 41, 17, 5, "#b96b40"); rect(c, 7, 24 + n, 20, 17 - n, "#e6ad73"); oval(c, 24, 24 + n, 17, 8, "#f6d39c"); oval(c, 24, 24 + n, 13, 6, "#13808a"); oval(c, 20, 23 + n, 6, 2.2, "#7fdcd8");
-      for (let i = 0; i < l; i++) rect(c, 12 + i * 9, 33, 5, 5, "#0f8b8d");
-    },
     bazaar(c, l) {
       rect(c, 6, 24, 36, 17, "#a45a36"); rect(c, 6, 24, 22, 17, "#cf8a55");
       for (let i = 0; i < 6; i++) poly(c, [6 + i * 6, 14, 12 + i * 6, 14, 13 + i * 6, 26, 5 + i * 6, 26], i % 2 ? "#fbe6c2" : l > 2 ? "#0f8b8d" : "#b3262e");
       disc(c, 13, 35, 4, "#f0b429"); disc(c, 21, 36, 4, "#d2502c"); disc(c, 30, 35, 4, "#6b8f3a");
       if (l > 1) { line(c, [24, 14, 24, 3], "#6a2f20", 2); poly(c, [24, 3, 35, 6, 24, 10], "#0f8b8d"); }
-    },
-    observatory(c, l) {
-      block(c, 11, 22, 26, 20, "#efc48e", "#b2683f", "#fbdfae"); dome(c, 24, 23, 14, "#4b4a9c", "#2b2a66");
-      poly(c, [22, 12, 27, 12, 33, 0, 28, -2], "#f2c14e"); rect(c, 20, 30, 7, 12, "#4a2030");
-      for (let i = 0; i < l; i++) disc(c, 15 + i * 9, 19, 1.8, "#fff2bf");
     },
     lair(c, l) {
       poly(c, [3, 42, 8, 18, 17, 8, 29, 6, 40, 17, 45, 42], "#8a3f33"); poly(c, [29, 6, 40, 17, 45, 42, 30, 42, 27, 20], "#5a2430");
@@ -180,8 +170,22 @@
     if (stage > 2) { c.globalAlpha = stage < 3 ? 0.6 : 1; dome(c, x + 48, y + 28, 24, "#ffd24a", "#d68a1c"); disc(c, x + 48, y - 12, 3, "#fff5c4"); c.globalAlpha = 1; }
   }
 
+  // ---- dunes: neighbors run together into one ridge ----------------------------
+  // near: which sides (left, right, up, down) continue into another dune or tower
+  function drawDune(c, near) {
+    const l = near.left ? -1 : 4, r = near.right ? U + 1 : U - 4, lo = near.left ? 17 : 38, ro = near.right ? 17 : 38;
+    if (!near.down) { c.beginPath(); c.ellipse((l + r) / 2 + 3, 42, (r - l) / 2, 6, 0, 0, TAU); c.fillStyle = "rgba(80,30,20,.28)"; c.fill(); }
+    if (near.up) { poly(c, [11, -8, 37, -8, 41, 20, 7, 20], "#d98d4e"); poly(c, [24, -8, 37, -8, 41, 20, 26, 20], "#b8683a"); }
+    const crest = () => { c.moveTo(l, lo); c.bezierCurveTo(l + 9, near.left ? 14 : 24, 15, 9, 24, 10); c.bezierCurveTo(33, 11, r - 9, near.right ? 20 : 24, r, ro); };
+    c.beginPath(); crest(); c.lineTo(r, 42); c.quadraticCurveTo(24, 47, l, 42); c.closePath(); c.fillStyle = "#efb873"; c.fill();
+    c.beginPath(); c.moveTo(l, lo + 7); c.bezierCurveTo(14, 25, 20, 17, 24, 10); c.bezierCurveTo(33, 11, r - 9, near.right ? 20 : 24, r, ro); c.lineTo(r, 42); c.quadraticCurveTo(24, 47, l, 42); c.closePath(); c.fillStyle = "#c97b45"; c.fill();
+    c.beginPath(); crest(); c.lineWidth = 2.5; c.strokeStyle = "#ffe6b3"; c.stroke();
+    line(c, [14, 36, 23, 33, 33, 36], "rgba(110,50,25,.3)", 1.5);
+  }
+
   // ---- towers ----------------------------------------------------------------
   function drawTower(c, type, tier, aim, heat, t) {
+    if (type === "dune") return drawDune(c, {});
     oval(c, 28, 40, 20, 7, "rgba(80,30,20,.32)");
     const trim = tier === 3 ? "#ffd24a" : tier === 2 ? "#1fa39b" : "#a9562f";
     if (type === "nest") {
@@ -341,10 +345,18 @@
       c.restore();
     }
     drawPalace(c, p.hp / S.realm(p).cityHp);
-    drawWonder(c, p.wonder);
+    if (!s.opts.guided || s.night >= D.UNLOCK.wonder) drawWonder(c, p.wonder);
 
     const order = p.towers.slice().sort((a, b) => a.y - b.y);
+    const full = new Set(p.towers.map((t) => t.x + t.y * W));
+    for (const t of order) if (t.wall) {
+      const at = t.x + t.y * W;
+      c.save(); c.translate(t.x * U, t.y * U);
+      drawDune(c, { left: t.x > 0 && full.has(at - 1), right: t.x < W - 1 && full.has(at + 1), up: full.has(at - W), down: full.has(at + W) });
+      c.restore();
+    }
     for (const t of order) {
+      if (t.wall) continue;
       c.save(); c.translate(t.x * U, t.y * U); drawTower(c, t.type, t.tier, angles.has(t.id) ? angles.get(t.id) : -Math.PI / 2, t.heat, clock + t.id);
       if (t.off > 0) { c.fillStyle = "#fff"; c.font = "700 20px Cairo, sans-serif"; c.textAlign = "center"; c.fillText("z", 38, 6); }
       c.restore();
@@ -376,7 +388,7 @@
     d.fillStyle = `rgba(24,20,78,${0.66 * dusk})`; d.fillRect(0, 0, dark.width, dark.height);
     d.setTransform(k, 0, 0, k, 0, -oy / 3); d.globalCompositeOperation = "destination-out";
     const glow = (x, y, r, a) => { const g = d.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(1, "rgba(0,0,0,0)"); d.fillStyle = g; d.fillRect(x - r, y - r, r * 2, r * 2); };
-    for (const t of p.towers) glow(mid(t.x), mid(t.y) - 6, 74, 0.62);
+    for (const t of p.towers) if (!t.wall) glow(mid(t.x), mid(t.y) - 6, 74, 0.62);
     for (const b of p.buildings) if (!b.broken) glow(mid(b.x), mid(b.y), 52, 0.6);
     glow(7 * U, 17.2 * U, 130, 0.8); for (const x of [5.75, 8.25]) glow(x * U, FIELD * U, 90, 0.75);
     for (const f of fx) if (f.k === "mortar" || f.k === "spire" || f.k === "mirror") glow(f.tx, f.ty, 80, 0.5 * (1 - f.t / f.life));
@@ -392,7 +404,7 @@
     if (sel) {
       const o = (sel.kind === "tower" ? p.towers : p.buildings).find((q) => q.id === sel.id);
       if (o) {
-        if (sel.kind === "tower") ring(o.x, o.y, S.towerStats(p, o.type, o.tier).range, "#ffffff");
+        if (sel.kind === "tower" && !o.wall) ring(o.x, o.y, S.towerStats(p, o.type, o.tier).range, "#ffffff");
         c.lineWidth = 3.5; c.strokeStyle = "#ffffff"; c.strokeRect(o.x * U + 2, o.y * U + 2, U - 4, U - 4);
       }
     }
@@ -402,7 +414,7 @@
     const tower = tool.kind === "tower";
     if (tower ? y >= FIELD : y <= FIELD) return;
     const no = S.check(s, { player: view.me, type: tower ? "place" : "build", args: tower ? { t: tool.key, x, y } : { b: tool.key, x, y } });
-    if (tower) ring(x, y, S.towerStats(p, tool.key, 1).range, no ? "#e2402f" : "#0fb5ae");
+    if (tower && !D.TOWERS[tool.key].wall) ring(x, y, S.towerStats(p, tool.key, 1).range, no ? "#e2402f" : "#0fb5ae");
     rect(c, x * U + 1, y * U + 1, U - 2, U - 2, no ? "rgba(226,64,47,.5)" : "rgba(15,181,174,.4)");
     c.save(); c.globalAlpha = 0.75; c.translate(x * U, y * U); if (tower) drawTower(c, tool.key, 1, -Math.PI / 2, 0, 0); else BUILD[tool.key](c, 1); c.restore();
   }

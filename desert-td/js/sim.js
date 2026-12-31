@@ -34,7 +34,7 @@
   function realm(p) {
     return cached(p, "realm", () => fold(p, "city", fold(p, "def", {
       cityHp: R.CITY_HP, regen: R.REGEN, towerDmg: 1, towerRange: 0, sell: R.SELL, bounty: 1, burnDawn: 1,
-      tax: 1, water: 1, thirst: 1, buildCost: 1, wonderCost: 1, obs: 1, killEss: 1, tribute: 1, bazaar: 1
+      tax: 1, water: 1, thirst: 1, buildCost: 1, wonderCost: 1, skillCost: 1, tribute: 1, bazaar: 1
     })));
   }
   function towerStats(p, type, tier) {
@@ -73,14 +73,15 @@
   const sellValue = (p, t) => Math.round(t.spent * realm(p).sell);
   function wonderCost(p) {
     const w = D.WONDER[p.wonder.stage], m = realm(p).wonderCost;
-    return w ? { name: w.name, gold: Math.round(w.gold * m), water: Math.round(w.water * m), essence: Math.round(w.essence * m) } : null;
+    return w ? { name: w.name, gold: Math.round(w.gold * m), water: Math.round(w.water * m) } : null;
   }
+  const skillPrice = (p, n) => Math.round(n.cost * realm(p).skillCost);
   const tributeOf = (p, raw) => raw * R.TRIBUTE_SOFT / (R.TRIBUTE_SOFT + raw) * realm(p).tribute;
 
   // What the next morning brings. The UI shows it; startDay pays it.
   function forecast(s, p) {
     const r = realm(p);
-    let housing = 0, homes = 0, water = R.BASE_WATER, store = R.BASE_STORE, trade = 0, tax = 1, essence = 0;
+    let housing = 0, homes = 0, water = R.BASE_WATER, store = R.BASE_STORE, trade = 0, tax = 1;
     for (const b of p.buildings) {
       const d = D.BUILDINGS[b.type], i = b.level - 1;
       if (d.housing) homes += d.housing[i]; // people stay with a wrecked house but earn nothing
@@ -89,7 +90,6 @@
       if (d.water) water += d.water[i];
       if (d.store) store += d.store[i];
       if (d.gold) { trade += d.gold[i] * r.bazaar; tax += d.tax[i]; }
-      if (d.essence) essence += d.essence[i] * r.obs;
     }
     water *= r.water;
     const drink = p.pop * R.THIRST * r.thirst, dry = p.water + water < drink;
@@ -98,18 +98,18 @@
     const tribute = tributeOf(p, p.tribute);
     let gold = R.BASE_INCOME + taxes + trade + tribute;
     if (p.ai) gold *= R.AI_INCOME[s.opts.difficulty];
-    return { housing, homes, store, waterIn: water, drink, dry, taxes, trade, tribute, essence, gold };
+    return { housing, homes, store, waterIn: water, drink, dry, taxes, trade, tribute, gold };
   }
 
   // ---- setup -------------------------------------------------------------
   function create(opts) {
     const s = {
-      v: 1, seed: opts.seed | 0, rng: opts.seed | 0, tick: 0, phase: "day", left: R.DAY, night: 1, nextId: 1,
-      opts: { difficulty: opts.difficulty || "normal" }, over: null, players: [], ev: []
+      v: 2, seed: opts.seed | 0, rng: opts.seed | 0, tick: 0, phase: "day", left: R.DAY, night: 1, nextId: 1,
+      opts: { difficulty: opts.difficulty || "normal", guided: !!opts.guided }, over: null, players: [], ev: []
     };
     opts.players.forEach((o, id) => s.players.push({
       id, name: o.name, ai: o.ai || null, alive: true, ready: false,
-      gold: R.START.gold, water: R.START.water, essence: R.START.essence, pop: 0, tribute: 0,
+      gold: R.START.gold, water: R.START.water, pop: 0, tribute: 0,
       hp: R.CITY_HP, hpNight: R.CITY_HP, breaks: 0, target: -1, diedOn: 0,
       towers: [], buildings: [], skills: {}, queue: {}, spawn: [], spawnGap: R.SPAWN_GAP, spawnCd: 0,
       monsters: [], flow: P.field([]), wonder: { stage: 0, pending: false, paid: 0 },
@@ -135,13 +135,17 @@
       if (levelOf(p, "workshop") < d.ws) return "Needs Workshop level " + d.ws;
       if (!int(a.x) || !int(a.y) || a.x < 0 || a.x >= W || a.y < 0 || a.y >= FIELD) return "Towers go on open desert";
       if (P.isReserved(a.x, a.y)) return "Keep the gate clear";
-      if (p.towers.some((t) => t.x === a.x && t.y === a.y)) return "Tile is taken";
-      if (p.gold < d.cost) return "Not enough gold";
-      const flow = P.field(p.towers, a);
+      // A tower may stand on a dune; the price of the dune counts toward it.
+      const old = p.towers.find((t) => t.x === a.x && t.y === a.y);
+      if (old && (!old.wall || d.wall)) return "Tile is taken";
+      const pay = d.cost - (old ? old.spent : 0);
+      if (p.gold < pay) return "Not enough gold";
+      const flow = old ? p.flow : P.field(p.towers, a);
       if (!P.open(flow)) return "That would block the only path";
       if (dry) return null;
-      p.gold -= d.cost;
-      p.towers.push({ id: s.nextId++, type: a.t, x: a.x, y: a.y, tier: 1, spent: d.cost, cd: 0, off: 0, aim: 0, heat: 0 });
+      p.gold -= pay;
+      if (old) p.towers = p.towers.filter((t) => t !== old);
+      p.towers.push({ id: s.nextId++, type: a.t, wall: !!d.wall, x: a.x, y: a.y, tier: 1, spent: d.cost, cd: 0, off: 0, aim: 0, heat: 0 });
       p.flow = flow;
       return null;
     },
@@ -158,6 +162,7 @@
     tier(s, p, a, dry) {
       const t = byId(p.towers, a.id);
       if (!t) return "No such tower";
+      if (t.wall) return "Build a tower on it instead";
       if (t.tier >= 3) return "Already at the top tier";
       if (levelOf(p, "workshop") < t.tier) return "Needs Workshop level " + t.tier;
       const c = tierCost(t);
@@ -241,10 +246,11 @@
       if (p.skills[n.id]) return "Already learned";
       if (n.excl && p.skills[n.excl]) return "Locked by your other choice";
       if (n.req.some((r) => !p.skills[r])) return "Learn the skill before it first";
-      if (p.essence < n.cost) return "Not enough essence";
+      const c = skillPrice(p, n);
+      if (p.gold < c) return "Not enough gold";
       if (dry) return null;
       const before = realm(p).cityHp;
-      p.essence -= n.cost; p.skills[n.id] = 1;
+      p.gold -= c; p.skills[n.id] = 1;
       cache.delete(p);
       p.hp += realm(p).cityHp - before;
       return null;
@@ -256,9 +262,8 @@
       if (p.wonder.pending) return "This stage must survive the night first";
       if (p.gold < c.gold) return "Not enough gold";
       if (p.water < c.water) return "Not enough water";
-      if (p.essence < c.essence) return "Not enough essence";
       if (dry) return null;
-      p.gold -= c.gold; p.water -= c.water; p.essence -= c.essence;
+      p.gold -= c.gold; p.water -= c.water;
       p.wonder.pending = true; p.wonder.paid = c.gold;
       s.ev.push({ k: "news", text: p.name + " began the Wonder: " + c.name });
       return null;
@@ -336,12 +341,12 @@
         }
       }
       const f = forecast(s, p);
-      p.gold += f.gold; p.essence += f.essence;
+      p.gold += f.gold;
       p.water = Math.max(0, Math.min(f.store, p.water + f.waterIn - f.drink));
       if (f.dry) p.pop = Math.floor(p.pop * 0.85);
       else p.pop = Math.min(f.homes, p.pop + Math.ceil(f.housing * R.GROWTH));
       p.hp = Math.min(r.cityHp, p.hp + r.regen);
-      p.report = { gold: f.gold, water: f.waterIn - f.drink, essence: f.essence, dry: f.dry, lost: p.stats.lastLeak };
+      p.report = { gold: f.gold, water: f.waterIn - f.drink, dry: f.dry, lost: p.stats.lastLeak };
       for (const t of p.towers) { t.off = 0; t.heat = 0; t.aim = 0; t.cd = 0; }
     }
     const done = s.players.filter((p) => p.alive && p.wonder.stage >= D.WONDER.length).sort((a, b) => b.hp - a.hp || a.id - b.id);
@@ -361,7 +366,7 @@
     const x = m.fly ? Math.floor(rand(s) * W) : GATES[Math.floor(rand(s) * GATES.length)];
     p.monsters.push({
       id: s.nextId++, type, from, hp, max: hp, x, y: -1, tx: x, ty: 0, dx: 0, dy: 1, d: 99,
-      spd: m.speed / TPS, armor: m.armor, res: m.resist, leak: m.leak, ess: m.ess, fly: !!m.fly, noSlow: !!m.noSlow,
+      spd: m.speed / TPS, armor: m.armor, res: m.resist, leak: m.leak, fly: !!m.fly, noSlow: !!m.noSlow,
       rev: m.revive || 0, blink: m.blink || 0, scd: m.blink ? Math.round(m.blinkCd) : m.stunR ? m.stunCd : 0,
       slow: 0, slowT: 0, stun: 0, vuln: 1, ps: 0, pd: 0, pt: 0, pslow: 0, psp: 0, bd: 0, bt: 0, dead: false
     });
@@ -381,8 +386,7 @@
     }
     m.dead = true;
     const r = realm(p);
-    p.gold += D.MONSTERS[m.type].cost * 0.12 * r.bounty;
-    p.essence += m.ess * r.killEss;
+    p.gold += D.MONSTERS[m.type].cost * R.BOUNTY * r.bounty;
     p.stats.kills++;
     s.ev.push({ k: "die", p: p.id, x: m.x, y: m.y, type: m.type });
     if (m.ps && m.psp) {
@@ -520,7 +524,7 @@
         m.scd = Math.round(st.blinkCd);
       } else {
         for (const t of p.towers) {
-          if ((t.x - m.x) * (t.x - m.x) + (t.y - m.y) * (t.y - m.y) <= st.stunR * st.stunR) t.off = Math.round(st.stunT);
+          if (!t.wall && (t.x - m.x) * (t.x - m.x) + (t.y - m.y) * (t.y - m.y) <= st.stunR * st.stunR) t.off = Math.round(st.stunT);
         }
         s.ev.push({ k: "quake", p: p.id, x: m.x, y: m.y, r: st.stunR });
         m.scd = st.stunCd;
@@ -553,6 +557,7 @@
       if (!m.dead) moveMonster(s, p, m);
     }
     for (const t of p.towers) {
+      if (t.wall) continue;
       if (t.off > 0) { t.off--; t.heat = 0; continue; }
       if (t.cd > 0) { t.cd--; continue; }
       const st = towerStats(p, t.type, t.tier);
@@ -597,6 +602,20 @@
     return s;
   }
 
+  // Brings a saved game from version 1 (with essence) up to date. Nothing the player paid for is lost.
+  function upgradeSave(s) {
+    if (!s || s.v !== 1) return s && s.v === 2 ? s : null;
+    for (const p of s.players) {
+      p.gold += p.essence * R.SKILL_GOLD; delete p.essence;
+      for (const id of ["city.3a", "city.3b"]) if (p.skills[id]) { p.gold += D.NODES[id].cost; delete p.skills[id]; }
+      for (const b of p.buildings) if (!D.BUILDINGS[b.type]) p.gold += b.spent;
+      p.buildings = p.buildings.filter((b) => D.BUILDINGS[b.type]);
+      for (const t of p.towers) t.wall = false;
+    }
+    s.opts.guided = false; s.v = 2;
+    return s;
+  }
+
   function hash(s) {
     const text = JSON.stringify(Object.assign({}, s, { ev: 0 }));
     let h = 0x811c9dc5;
@@ -606,6 +625,6 @@
 
   DTD.sim = {
     create, step, check, apply, hash, forecast, realm, towerStats, monsterStats, nightHp, freePack, levelOf, buildCost, upgradeCost,
-    tierCost, repairCost, sellValue, wonderCost, tributeOf, queued, isCity
+    tierCost, skillPrice, upgradeSave, repairCost, sellValue, wonderCost, tributeOf, queued, isCity
   };
 })(typeof globalThis !== "undefined" ? globalThis : this);

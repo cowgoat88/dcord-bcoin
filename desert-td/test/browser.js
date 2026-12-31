@@ -20,26 +20,49 @@ const kind = process.argv[2] || "desktop", out = process.argv[3];
     }
     throw new Error("tile not on screen " + x + "," + y);
   };
-  const me = () => G(() => { const p = DTD.game.state.players[0]; return { towers: p.towers.length, buildings: p.buildings.length, gold: p.gold, night: DTD.game.state.night, phase: DTD.game.state.phase, skills: Object.keys(p.skills).length, queue: DTD.sim.queued(p), sent: p.stats.sent, tribute: p.tribute }; });
+  const spot = (x, y) => G(([x, y]) => { const r = document.getElementById("board").getBoundingClientRect(), t = r.width / 14; return [r.left + (x + 0.5) * t, r.top + (y + 0.5) * t]; }, [x, y]);
+  const drag = async (x1, y1, x2, y2) => { const a = await spot(x1, y1), b = await spot(x2, y2); await page.mouse.move(...a); await page.mouse.down(); await page.mouse.move((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, { steps: 3 }); await page.mouse.move(...b, { steps: 3 }); await page.mouse.up(); await wait(200); };
+  const seen = (q) => page.locator(q).count();
+  const day = async (n) => { await G((n) => { const s = DTD.game.state; s.night = n; }, n); await wait(300); };
+  const me = () => G(() => { const p = DTD.game.state.players[0]; return { towers: p.towers.filter((t) => !t.wall).length, dunes: p.towers.filter((t) => t.wall).length, buildings: p.buildings.length, gold: p.gold, night: DTD.game.state.night, phase: DTD.game.state.phase, skills: Object.keys(p.skills).length, queue: DTD.sim.queued(p), sent: p.stats.sent, tribute: p.tribute }; });
 
   await page.goto(url); await wait(400); await shot("1-title");
   await page.click("[data-act=new]"); await wait(300); await shot("2-start");
+  assert.equal(await seen("[data-act=tab]"), 2, "day 1 shows two tabs");
+  assert.equal(await seen(".tool"), 4, "day 1 shows the dune and three towers");
+  await page.click('[data-k="tower:dune"]'); await drag(1, 4, 11, 4);
+  assert.equal((await me()).dunes, 11, "one drag lays a line of dunes"); await shot("2b-dunes");
+  await G(() => { DTD.game.state.players[0].gold = 900; });
+  await page.click('[data-k="tower:ballista"]'); await tile(5, 4); await wait(150);
+  { const m = await me(); assert.deepEqual([m.towers, m.dunes, m.gold], [1, 10, 900 - 65 + 10], "a tower built on a dune"); }
+  await tile(3, 4); await wait(150); assert.equal((await me()).towers, 2, "another one"); 
+  await page.keyboard.press("Escape"); await tile(8, 4); await wait(250); assert.ok(await page.locator("#body h2", { hasText: "Sand dune" }).count(), "dune card");
+  await page.click("[data-act=sell]"); await wait(200); assert.equal((await me()).dunes, 8, "a dune can be sold");
   await page.click('[data-k="tower:ballista"]');
   for (const [x, y] of [[5, 6], [6, 6], [7, 6]]) { await tile(x, y); await wait(120); }
   await page.click('[data-k="tower:mortar"]'); await tile(8, 6); await wait(150);
-  assert.equal((await me()).towers, 4, "four towers placed by tapping");
+  assert.equal((await me()).towers, 6, "four towers placed by tapping");
   await page.click('[data-act=tab][data-k=city]'); await wait(700);
   await page.click('[data-k="building:house"]'); await tile(5, 16); await wait(150); await tile(8, 16); await wait(150);
   await shot("3-city");
   assert.equal((await me()).buildings, 2, "two houses built by tapping");
-  await page.click("[data-act=tab][data-k=skills]"); await page.click('[data-k="t.ballista.r"]'); await wait(300);
-  assert.equal((await me()).skills, 1, "skill bought");
+  assert.equal(await seen(".tool"), 2, "day 1 shows houses and wells");
+  await day(2); assert.equal(await seen("[data-act=tab]"), 3, "day 2 adds skills"); await G(() => { DTD.game.state.players[0].gold = 900; });
+  await page.click("[data-act=tab][data-k=defend]"); await wait(700); await shot("3b-day2"); await tile(5, 6); await wait(300); await shot("3c-card");
+  await page.click('.buy[data-k="t.ballista.r"]'); await wait(300);
+  assert.equal((await me()).skills, 1, "skill bought on the tower card");
+  await page.click("[data-act=tab][data-k=skills]"); await wait(200); await page.click('.node[data-k="t.ballista.a1"]'); await wait(300);
+  assert.equal((await me()).skills, 2, "skill bought in the tree"); assert.equal(await seen("#trees button"), 5, "only trees in play are listed");
   await shot("4-skills"); await page.click('#trees [data-k="city"]'); await wait(200); await shot("5-skills-city");
   await page.click("[data-act=closeSkills]");
+  await day(3); await page.click("[data-act=tab][data-k=city]"); await wait(300); assert.equal(await seen(".tool"), 4, "day 3 adds workshop and bazaar"); await shot("5b-day3");
+  await day(4); assert.equal(await seen("[data-act=tab]"), 5, "day 4 adds monsters and rivals"); assert.equal(await seen("[data-act=wonder]"), 0, "no Wonder yet");
+  await day(6); assert.equal(await seen("[data-act=wonder]"), 1, "day 6 adds the Wonder"); await shot("5c-day6");
+  await day(1); await page.click("[data-act=tab][data-k=defend]"); await wait(600);
   await page.click("[data-act=ready]"); await G(() => { DTD.game.speed = 3; }); await wait(2500); await shot("6-night");
   await page.waitForFunction(() => DTD.game.state.night === 2, null, { timeout: 60000 });
   // Skip ahead: give the city means, then use the real controls for the rest.
-  await G(() => { const p = DTD.game.state.players[0]; p.gold = 3000; p.essence = 300; });
+  await G(() => { const p = DTD.game.state.players[0]; p.gold = 3000; DTD.game.state.opts.guided = false; });
   await page.click('[data-act=tab][data-k=army]'); await wait(200); await page.click("[data-act=pickLair]"); await wait(700); await tile(9, 16); await wait(250);
   await page.click('[data-act=tab][data-k=army]'); await wait(200); await page.click('[data-act=queue][data-k=jackal][data-v="5"]'); await wait(200);
   assert.equal((await me()).queue, 5, "five jackals queued"); await shot("7-army");
@@ -51,16 +74,16 @@ const kind = process.argv[2] || "desktop", out = process.argv[3];
   const before = await me();
   await page.reload(); await wait(300); await page.click("[data-act=resume]"); await wait(300);
   const after = await me();
-  assert.equal(after.night, 3); assert.equal(after.towers, before.towers); assert.equal(after.skills, before.skills);
+  assert.equal(after.night, 3); assert.equal(after.towers, before.towers); assert.equal(after.skills, before.skills); assert.equal(after.dunes, before.dunes);
   // A crowded late night, drawn at 3x, for the frame rate.
   await G(() => {
-    const s = DTD.game.state, p = s.players[0]; p.gold = 1e6; p.essence = 1e4; s.night = 14;
+    const s = DTD.game.state, p = s.players[0]; p.gold = 1e6; s.night = 14;
     const go = (type, args) => DTD.sim.apply(s, { player: 0, type, args });
     p.buildings.filter((b) => b.broken).forEach((b) => b.broken = false);
-    ["workshop", "observatory", "bazaar", "well", "cistern", "house", "house", "bazaar", "well"].forEach((b, i) => go("build", { b, x: [4, 3, 10, 2, 11, 4, 9, 3, 10][i], y: i < 5 ? 16 : 17 }));
+    ["workshop", "bazaar", "bazaar", "well", "well", "house", "house", "bazaar", "well"].forEach((b, i) => go("build", { b, x: [4, 3, 10, 2, 11, 4, 9, 3, 10][i], y: i < 5 ? 16 : 17 }));
     for (let k = 0; k < 2; k++) p.buildings.forEach((b) => go("level", { id: b.id }));
     const T = ["ballista", "mortar", "spire", "mirror", "nest", "obelisk"];
-    for (const y of [2, 4, 6, 8, 10, 12]) for (let x = 0; x < 14; x++) if (x !== ((y / 2) % 2 ? 0 : 13) && p.towers.length < 52) go("place", { t: T[(x + y) % 6], x, y });
+    for (const y of [2, 4, 6, 8, 10, 12]) for (let x = 0; x < 14; x++) if (x !== ((y / 2) % 2 ? 0 : 13) && p.towers.length < 76) go("place", { t: x % 3 ? "dune" : T[(x + y) % 6], x, y });
     p.towers.forEach((t, i) => { if (i % 2) go("tier", { id: t.id }); if (i % 4 === 1) go("tier", { id: t.id }); });
     p.wonder.stage = 2;
   });
@@ -72,6 +95,13 @@ const kind = process.argv[2] || "desktop", out = process.argv[3];
   await shot("11-late-night");
   const wide = await G(() => document.documentElement.scrollWidth - innerWidth);
   assert.ok(wide <= 0, "no sideways scroll");
+  // The start screen remembers "Everything", and then nothing is hidden on day 1.
+  await page.click("[data-act=menu]"); await wait(200); await page.click('[data-act=setup][data-k=all][data-v="1"]'); await shot("12-menu");
+  await page.reload(); await wait(300); assert.ok(await page.locator('[data-act=setup][data-k=all][data-v="1"].on').count(), "choice remembered");
+  await page.click("[data-act=new]"); await wait(300); assert.equal(await seen("[data-act=tab]"), 5, "everything from day 1"); assert.equal(await seen(".tool"), 7);
+  // A save from version 1 opens.
+  await G(() => { const s = JSON.parse(JSON.stringify(DTD.game.state)); s.v = 1; s.ev = []; s.players.forEach((p) => { p.essence = 10; }); DTD.game.stop(); DTD.game.state = null; localStorage.setItem("duneBastion.save.v1", JSON.stringify(s)); });
+  await page.reload(); await wait(300); await page.click("[data-act=resume]"); await wait(300); assert.equal(await G(() => DTD.game.state.v), 2, "old save converted");
   assert.deepEqual(errors, [], "no console errors");
   console.log(`${kind}: ok, ${fps.toFixed(0)} frames per second in a late night (software rendering)`);
   await b.close();

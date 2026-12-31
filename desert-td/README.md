@@ -5,28 +5,32 @@ step, server or dependency (the two web fonts fall back to system fonts offline)
 
 ## How to play
 
-- **Day (60 s, or press Start night):** place towers, build the city, breed monsters, start a Wonder stage.
+- **Day (60 s, or press Start night):** lay dunes and towers, build the city, breed monsters, start a Wonder stage.
 - **Night (60 s):** monsters from rival cities march on your gate. Placing, selling and building are
   closed; tower upgrades and skills stay open.
 - **Dawn:** anything still alive after the night burns, runs at double speed and ignores slows.
 - **Win** by being the last city standing, or by finishing all three Wonder stages. A stage is ruined
   (half its gold back) if your city loses 20 or more health that night.
 
-Towers form the maze. A tower that would close the last path is refused. Every city faces a free pack
-of monsters each night, shown under "Coming tonight", plus whatever rivals pay to send.
+**Sand dunes** are cheap walls that shape the monsters' route. Drag to lay a line. A tower can be built
+on a dune, and the dune's price counts toward it. Nothing may close the last path. Every city faces a
+free pack of monsters each night, shown under "Coming tonight", plus whatever rivals pay to send.
+
+A first game starts with the basics and adds the rest by day: skills (2), workshop and bazaar (3),
+monster lair (4), Wonder (6). "Start with: Everything" on the start screen shows it all at once. Only
+the interface hides things; the rules are the same, and AI cities keep to the same days.
 
 | Resource | From | For |
 |---|---|---|
-| Gold | tax, bazaars, tribute, kills | towers, buildings, monsters |
-| Water | wells, cisterns | citizens, breeding monsters |
-| Essence | kills, observatories | all skills |
+| Gold | tax, bazaars, tribute, kills | dunes, towers, buildings, monsters, all skills, Wonder |
+| Water | wells, which also store it | citizens, breeding monsters, Wonder |
 
 Sending monsters raises your daily tribute for good, with diminishing returns. The defender earns
-essence for each kill. Pierce beats light, blast beats armored, magic beats spirit. Only ballistas and
+gold for each kill. Pierce beats light, blast beats armored, magic beats spirit. Only ballistas and
 storm spires hit flyers. Each monster that gets through costs city health and wrecks a building, up to
 three a night.
 
-**Keys:** 1-7 pick a tower or building, U upgrade, X sell, Space pause, Esc cancel. On a phone, press
+**Keys:** number keys pick a tower or building, U upgrade, X sell, Space pause, Esc cancel. On a phone, press
 the board to preview and lift to place. The game saves itself every morning and when you leave the page.
 
 ## Code
@@ -52,9 +56,19 @@ desync, and seed plus commands replays a match. No network code exists yet.
 ```
 node --test test/sim.test.js             # rules (unit tests)
 node test/balance.js 300 normal         # AI matches; add -v to trace one
+node test/balance.js 300 normal --strategy   # also: --monsters, --dunes, --rush
 node test/browser.js desktop            # real page; needs Playwright. Also: phone
 ```
 
-300 AI matches on normal, one city of each personality: turtle 45%, raider 30%, builder 25% of wins;
-73% by conquest and 27% by Wonder; median final night 19. On easy the AI cities are poorer and nearly
-always end by conquest around night 13; on hard they mostly race for the Wonder.
+Last measured (normal unless stated):
+
+| Check | Result |
+|---|---|
+| Personalities, 900 matches | raider 40%, turtle 40%, builder 21% of wins |
+| Victory and length | conquest 42%, Wonder 58%; median final night 19 |
+| Strategies, 900 matches | attack 41%, economy 32%, mixed 26% |
+| Cities that send one monster kind | scarab wins 48% of its matches, vulture 39%, jackal 37%, djinn 33%, mummy 31%, sandworm 12% |
+| Dunes, 150 matches | with dunes 68%, without 32%, dunes with too few towers 0% |
+| Straight for the Wonder, 150 matches | 0% |
+| Easy, 150 matches | median night 27; raider 53% |
+| Hard, 150 matches | median night 17; 95% end by Wonder |
