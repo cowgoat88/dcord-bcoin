@@ -25,14 +25,17 @@
   ];
   const TOOLS = [['probe', 'Probe'], ['warm', 'Warm'], ['cool', 'Cool'], ['moisten', 'Moisten'], ['dry', 'Dry'], ['gust', 'Push']];
   const SPEEDS = [[0, 'Pause'], [18, 'Slow'], [60, 'Normal'], [150, 'Fast']];
+  const S = UI.NWS, deg = v => F.temp(v).replace(/\.\d/, '');
+  // Backgrounds, one at a time. Temperature, humidity and wind use the National Weather Service's colors; it has none for buoyancy
+  const even = (colors, lo, hi) => { const css = colors.split(' ').map(c => '#' + c), n = css.length; return { css, rgb: css.map(h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16))), at: Array.from({ length: n + 1 }, (_, i) => lo + (hi - lo) * i / n), code: v => clamp((v - lo) / (hi - lo) * n | 0, 0, n - 1) }; };
   const VIEWS = {
-    sky: { name: 'Sky' },
-    temp: { name: 'Temperature', title: 'Temperature', lo: -50, hi: 35, get: (s, c) => s.T[c] - 273.15, ends: () => [F.temp(-50), F.temp(35)], line: 10, stops: ['#5b3f9e', '#3b6fd8', '#58bfe0', '#d9f0e4', '#f7dc5a', '#f0913a', '#c92f22'] },
-    rh: { name: 'Humidity', title: 'Relative humidity', lo: 0, hi: 100, get: (s, c) => 100 * s.qv[c] / s.qs[c], ends: () => ['0%', '100%, cloud'], stops: ['#b98545', '#e6cf96', '#d5e8c9', '#58b7ad', '#165fa8', '#0c2f78'] },
-    press: { name: 'Pressure', title: 'Pressure against level average', lo: -1.2, hi: 1.2, get: (s, c) => s.p[c] / 100, ends: () => ['Lower −' + VIEWS.press.hi.toFixed(1), '+' + VIEWS.press.hi.toFixed(1) + ' hPa higher'], line: 0.2, half: 0.5, stops: ['#a52719', '#ea7a5b', '#f7d9c8', '#f5f3ea', '#c3dcf0', '#5b9ed6', '#164f9c'] },
-    wind: { name: 'Wind', title: 'Wind speed', lo: 0, hi: 25, get: (s, c) => Math.hypot(s.u[c], s.w[c]), ends: () => ['Calm', F.speed(25)], stops: ['#173a4d', '#1f7f8b', '#55bd8f', '#d8dc63', '#f29a3c', '#d13b2a'] },
-    lift: { name: 'Buoyancy', title: 'Buoyancy', lo: -6, hi: 6, get: (s, c) => lift[c], ends: () => ['Heavy, sinks', 'Light, rises'], stops: ['#164f9c', '#5b9ed6', '#c3dcf0', '#f5f3ea', '#f7d0b8', '#ea7a5b', '#a52719'] }
+    sky: { name: 'Sky', clouds: 1 },
+    temp: { name: 'Temperature', title: 'Temperature', band: S.temp, get: (s, c) => s.T[c] - 273.15, range: [1, 35], marks: [1, 13, 24, 35], label: deg, clouds: 1 },
+    rh: { name: 'Humidity', title: 'Relative humidity', band: S.rh, get: (s, c) => 100 * s.qv[c] / s.qs[c], marks: [0, 4, 8, 11, 14], label: v => F.pct(v), clouds: 1 },
+    wind: { name: 'Wind speed', title: 'Wind speed', band: S.wind, get: (s, c) => Math.hypot(s.u[c], s.w[c]), range: [0, 13], marks: [0, 4, 8, 12], label: v => F.speed(v) },
+    lift: { name: 'Buoyancy', title: 'Buoyancy', band: even('164f9c 3b7fc0 7db2df c3dcf0 f5f3ea f7d0b8 f09c7c dc5a3e a52719', -6, 6), get: (s, c) => lift[c], marks: [0, 9], label: v => v < 0 ? 'Heavy, sinks' : 'Light, rises', clouds: 1 }
   };
+  const OVERS = { rain: { name: 'Rain and snow', on: 1 }, press: { name: 'Pressure' }, heat: { name: 'Temperature lines' }, clouds: { name: 'Clouds', on: 1 }, wind: { name: 'Wind', on: 1 } };
   const READS = [
     ['temp', 'Temperature', 'How fast the air molecules move. Rising air expands and cools by about 10 °C per km (5.4 °F per 1,000 ft) until cloud forms, and about half that afterward.'],
     ['dew', 'Dew point', 'The temperature this air must cool to before its vapor starts to condense. It measures how much water is really there.'],
@@ -51,7 +54,7 @@
   const lift = new Float32Array(NX * NZ), PUSHES = [['heat', 'Warmth'], ['vap', 'Water vapor'], ['load', 'Weight of water'], ['net', 'Total']];
   const ui = UI.scene('', {
     name: 'local', root: 'here', noun: 'hours', doneKey: 'done', menuTitle: 'Local: sea, town and mountain', dialTitle: 'Set the forces', freeOnly: 'hour', rate: calm ? 0 : 60,
-    dials: DIALS, presets: PRESETS, views: VIEWS, speeds: SPEEDS, tools: TOOLS, missions: MISSIONS,
+    dials: DIALS, presets: PRESETS, views: VIEWS, overs: OVERS, speeds: SPEEDS, tools: TOOLS, missions: MISSIONS,
     canvas: '<canvas id="cv" tabindex="0" role="img" aria-label="Side view of the atmosphere over sea, town and mountain. Arrow keys move the probe, space pauses."></canvas>',
     side: `<section class="pane" data-pane="place"><h2 id="where"></h2><p id="say"></p><div>${READS.map(([k, n, t]) => `<details><summary><span>${n}</span><b id="r-${k}"></b></summary><p>${t}</p></details>`).join('')}</div></section>
 <section class="pane" data-pane="charts"><h3>What lifts or sinks this air</h3>${PUSHES.map(([k, n]) => `<div class="push"><span>${n}</span><div><i id="p-${k}"></i></div><b id="pv-${k}"></b></div>`).join('')}<small>Right lifts, left sinks, in cm/s of speed gained each second.</small></section>
@@ -60,7 +63,7 @@
     values: () => ({ ...sim.dials, hour: sim.hour }), normal: () => ui.level ? ui.level.start : asked || PRESETS[ui.preset][1],
     dial(k, v) { if (k === 'hour') sim.hour = v; else sim.dials[k] = v; readouts(); },
     intro: () => origin ? { title: 'Weather from ' + origin, back: true, brief: 'The dials were set from the globe. The landscape is always this sea, town and mountain; the weather is from there.' } : { title: 'Free play', brief: 'Turn a dial, or pick a brush and paint heat, moisture or wind into the sky.' },
-    changed(what) { if (what === 'tool') cv.style.touchAction = ui.tool === 'probe' ? 'pan-y' : 'none'; readouts(); },
+    changed() { readouts(); },
     load: id => load(id), units() { ui.render(); readouts(); }, show(on) { active = on; },
     state: () => ({ view: ui.view, rate: ui.rate, preset: ui.preset, probe, level: ui.level ? ui.level.id : '', dials: { ...sim.dials }, hour: ui.level ? undefined : sim.hour }),
     restore(s) { if (VIEWS[s.view]) ui.view = s.view; if (SPEEDS.some(r => r[0] === s.rate)) ui.rate = s.rate; if (PRESETS[s.preset]) ui.preset = s.preset; if (s.probe && Number.isFinite(s.probe.x) && Number.isFinite(s.probe.z)) probe = s.probe; load(s.level || '', s.dials, s.hour); }
@@ -74,7 +77,7 @@
     if (dials) for (const [k, , a, b] of DIALS) if (k !== 'hour' && Number.isFinite(dials[k])) { sim.dials[k] = clamp(dials[k], a, b); if (!level) sim.live[k] = sim.dials[k]; }
     asked = origin ? { ...sim.dials } : null;
     if (!level) { if (dials) sim.reset(sim.dials, h); for (let n = 0; n < 150; n++) sim.step(); }
-    held = hours = 0; won = false; bolt = null; seenStrike = sim.strikes.length; cv.style.touchAction = 'pan-y'; ui.begin(level); readouts();
+    held = hours = 0; won = false; bolt = null; seenStrike = sim.strikes.length; ui.begin(level); readouts();
   }
 
   // Pointer: probe or paint
@@ -122,7 +125,6 @@
       $('pv-' + k).textContent = Math.abs(b[k]) < 0.05 ? '0' : (b[k] > 0 ? '+' : '−') + Math.abs(b[k]).toFixed(1);
     }
     $('clock').textContent = clockText(sim.hour);
-    if (ui.view === 'press') VIEWS.press.ends().forEach((t, n) => $('sends').children[n].textContent = t);
     ui.dial('hour', sim.hour, document.activeElement !== $('d-hour'));
     if (ui.level) { const n = ui.level.note && ui.level.note(sim); ui.progress(ui.level.measure(sim), hours, n && n.label + ': ' + F[n.unit](n.value)); }
     sounding(i);
@@ -154,7 +156,7 @@
 
   // ---------- drawing ----------
   const layer = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); return { c, x, d: x.createImageData(w, h) }; };
-  const Q = 4, fieldL = layer(NX, NZ), cloudL = layer(NX * Q, NZ * Q), lit = new Float32Array(NX * NZ), dens = new Float32Array(NX * NZ);
+  const Q = 4, fieldL = layer(NX * Q, NZ * Q), cloudL = layer(NX * Q, NZ * Q), lit = new Float32Array(NX * NZ), dens = new Float32Array(NX * NZ), spare = new Float32Array(NX * NZ);
   const NS = 256, noise = new Float32Array(NS * NS); // tileable value noise gives clouds their ragged edge
   for (const [cell, amp] of [[32, 0.45], [16, 0.28], [8, 0.17], [4, 0.1]]) {
     const n = NS / cell, r = Array.from({ length: n * n }, Math.random), e = t => t * t * (3 - 2 * t);
@@ -164,10 +166,6 @@
     }
   }
   const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
-  for (const v of Object.values(VIEWS)) if (v.stops) {
-    v.lut = new Uint8Array(256 * 3); const c = v.stops.map(hex);
-    for (let i = 0; i < 256; i++) { const f = i / 255 * (c.length - 1), a = Math.min(f | 0, c.length - 2); for (let j = 0; j < 3; j++) v.lut[i * 3 + j] = mix(c[a][j], c[a + 1][j], f - a); }
-  }
   const blend = (a, b, t) => { const x = hex(a), y = hex(b); return `rgb(${x.map((v, i) => Math.round(mix(v, y[i], t)))})`; };
   const X = i => i / NX * W, Y = z => GY * (1 - z / 12000);
   const hAt = i => sim.h[clamp(Math.round(i), 0, NX - 1)];
@@ -177,7 +175,7 @@
   let drift = 0, spin = 0;
 
   const size = new ResizeObserver(() => {
-    const r = cv.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1); W = r.width; H = r.height; GY = H - Math.max(30, H * 0.075);
+    const r = cv.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1); W = r.width; H = r.height; GY = H - Math.max(40, H * 0.075, $('hud').offsetHeight + 34);
     cv.width = Math.round(W * d); cv.height = Math.round(H * d); g.setTransform(d, 0, 0, d, 0, 0); if (sim) { draw(0); readouts(); }
   });
 
@@ -246,37 +244,23 @@
   }
   function paintField(v) {
     const d = fieldL.d.data; if (ui.view === 'lift') for (let k = 0; k < NZ; k++) { let m = 0, n = 0; for (let i = 0, c = k * NX; i < NX; i++, c++) if (sim.fluid[c]) { m += sim.th[c]; n++; } m /= n; for (let i = 0, c = k * NX; i < NX; i++, c++) lift[c] = 981 * ((sim.th[c] - m) / m + 0.61 * (sim.qv[c] - sim.bgQ[k]) - sim.qc[c] - sim.qr[c]); }
-    const val = c => v.get(sim, c);
-    if (ui.view === 'press') { // fit the color range to the weather, easing so it does not flicker
-      let m = 0; for (let c = 0; c < NX * NZ; c++) m = Math.max(m, Math.abs(val(c)));
-      v.hi = mix(v.hi, clamp(m * 0.8, 0.2, 4), 0.08); v.lo = -v.hi; v.line = v.hi / 5;
-    }
-    for (let k = 0, c = 0; k < NZ; k++) for (let i = 0; i < NX; i++, c++) {
-      const o = ((NZ - 1 - k) * NX + i) * 4, src = sim.fluid[c] ? c : sim.kb[i] * NX + i, j = clamp((val(src) - v.lo) / (v.hi - v.lo), 0, 1) * 255 | 0;
-      d[o] = v.lut[j * 3]; d[o + 1] = v.lut[j * 3 + 1]; d[o + 2] = v.lut[j * 3 + 2]; d[o + 3] = 255;
-    }
+    for (let k = 0, c = 0; k < NZ; k++) for (let i = 0; i < NX; i++, c++) spare[c] = v.get(sim, sim.fluid[c] ? c : sim.kb[i] * NX + i);
+    for (let y = 0, o = 0; y < NZ * Q; y++) { const zf = clamp((NZ * Q - 1 - y + 0.5) / Q - 0.5, 0, NZ - 1.001), k = zf | 0, b = zf - k; for (let x = 0; x < NX * Q; x++, o += 4) { const xf = clamp((x + 0.5) / Q - 0.5, 0, NX - 1.001), i = xf | 0, a = xf - i, c = k * NX + i, t = v.band.rgb[Math.max(0, v.band.code((spare[c] * (1 - a) + spare[c + 1] * a) * (1 - b) + (spare[c + NX] * (1 - a) + spare[c + NX + 1] * a) * b))]; d[o] = t[0]; d[o + 1] = t[1]; d[o + 2] = t[2]; d[o + 3] = 255; } }
     fieldL.x.putImageData(fieldL.d, 0, 0); g.imageSmoothingEnabled = true; g.drawImage(fieldL.c, 0, 0, W, GY);
-    if (!v.line) return;
-    const segs = {}; // marching squares, one path per weight
-    for (let k = 0; k < NZ - 1; k++) for (let i = 0; i < NX - 1; i++) {
-      const c = k * NX + i; if (!sim.fluid[c] || !sim.fluid[c + 1]) continue;
-      const a = [val(c), val(c + 1), val(c + NX + 1), val(c + NX)], lo = Math.min(...a), hi = Math.max(...a);
-      const h0 = v.half || 0;
-      for (let n = Math.ceil(lo / v.line - h0); (n + h0) * v.line <= hi; n++) {
-        const L = (n + h0) * v.line, p = []; for (let e = 0; e < 4; e++) { const f = a[e], h = a[(e + 1) % 4]; if ((f < L) !== (h < L)) { const t = (L - f) / (h - f); p.push([[t, 0], [1, t], [1 - t, 1], [0, 1 - t]][e]); } }
-        const path = segs[n === 0 && !h0 ? 'z' : 'o'] ||= new Path2D(); for (let q = 0; q + 1 < p.length; q += 2) { path.moveTo(X(i + 0.5 + p[q][0]), GY * (1 - (k + 0.5 + p[q][1]) / NZ)); path.lineTo(X(i + 0.5 + p[q + 1][0]), GY * (1 - (k + 0.5 + p[q + 1][1]) / NZ)); }
-      }
-    }
-    g.strokeStyle = 'rgba(23,35,43,.45)'; g.lineWidth = 1; if (segs.o) g.stroke(segs.o); if (segs.z) { g.strokeStyle = '#17232b'; g.lineWidth = ui.view === 'temp' ? 2.5 : 1; g.stroke(segs.z); }
   }
-  function fieldMarks() { // drawn over the landscape so hills cannot hide them
-    const val = c => VIEWS[ui.view].get(sim, c);
-    if (ui.view === 'temp') { let k = sim.kb[16]; while (k < NZ - 1 && sim.T[k * NX + 16] > 273.15) k++; if (k > 1) tag('Freezing level', X(16), GY * (1 - k / NZ) - 8, 'left'); }
-    if (ui.view === 'press') { let hi = [-9, 0], lo = [9, 0]; for (let k = 0; k < NZ - 4; k++) for (let i = 8; i < NX - 8; i++) { const c = k * NX + i; if (!sim.fluid[c]) continue; const p = val(c); if (p > hi[0]) hi = [p, c]; if (p < lo[0]) lo = [p, c]; } for (const [p, t] of [[hi, 'H'], [lo, 'L']]) { const x = X(p[1] % NX + 0.5), y = GY * (1 - ((p[1] / NX | 0) + 0.5) / NZ); g.font = '700 34px "Barlow Semi Condensed",sans-serif'; g.textAlign = 'center'; g.lineWidth = 5; g.strokeStyle = '#fffdf3'; g.strokeText(t, x, y + 11); g.fillStyle = t === 'H' ? '#164f9c' : '#a52719'; g.fillText(t, x, y + 11); } }
+  const put = (x, y) => [X(x), GY * (1 - y / NZ)], air = c => sim.fluid[c] && sim.fluid[c + 1]; let most = 1;
+  function lines() { // drawn over the landscape so hills cannot hide them
+    if (ui.over.heat) { for (let c = 0; c < NX * NZ; c++) spare[c] = (sim.T[c] - 273.15) * (UI.us ? 1.8 : 1) + (UI.us ? 32 : 0); const zero = UI.us ? 32 : 0, step = UI.us ? 20 : 10, l = UI.contours(spare, NX, NZ, step, air), z = UI.contours(spare, NX, NZ, 1e4, air, zero / 1e4).values().next().value; if (z) { l.delete(zero); l.set(zero, z); } UI.drawLines(g, l, put, { color: '#8a1c10', halo: 'rgba(255,253,243,.6)', main: () => true, text: v => v + '°', gap: 260, W, H: GY }); }
+    if (!ui.over.press) return;
+    let top = 0, hi = [-9, 0], lo = [9, 0]; for (let c = 0; c < NX * NZ; c++) { const p = spare[c] = sim.p[c] / 100, i = c % NX; top = Math.max(top, Math.abs(p)); if (sim.fluid[c] && i > 7 && i < NX - 8 && c < NX * (NZ - 4)) { if (p > hi[0]) hi = [p, c]; if (p < lo[0]) lo = [p, c]; } }
+    most = mix(most, clamp(top, 0.2, 5), 0.08); const step = [0.05, 0.1, 0.2, 0.5, 1].find(s => most / s < 6) || 1; // eased, so the spacing does not flicker
+    UI.drawLines(g, UI.contours(spare, NX, NZ, step, air, 0.5), put, { ...UI.ISOBARS, main: () => true, text: v => (v > 0 ? '+' : '−') + Math.abs(v).toFixed(step < 0.2 ? 3 : 2).replace(/0$/, ''), W, H: GY });
+    for (const [p, t] of [[hi, 'H'], [lo, 'L']]) UI.letter(g, t, ...put(p[1] % NX + 0.5, (p[1] / NX | 0) + 0.5));
   }
   function tag(t, x, y, al) { g.font = '600 14px Barlow,sans-serif'; g.textAlign = al || 'center'; g.lineJoin = 'round'; g.lineWidth = 4; g.strokeStyle = 'rgba(23,35,43,.75)'; g.strokeText(t, x, y); g.fillStyle = '#fff'; g.fillText(t, x, y); }
 
   function precipitation(dt) {
+    if (!ui.over.rain) return;
     const rain = new Path2D(), snow = new Path2D();
     drops.forEach((d, n) => {
       const i = d[0] * NX | 0, k = clamp(d[1] * NZ | 0, 0, NZ - 1), c = k * NX + i, q = sim.fluid[c] ? sim.qr[c] * 1000 : 0, cold = sim.T[c] < 273.4;
@@ -318,10 +302,10 @@
     else { g.fillStyle = '#e9edf2'; g.beginPath(); g.arc(sx, sy, R * 0.8, 0, 7); g.fill(); g.fillStyle = 'rgba(120,135,160,.35)'; for (const [x, y, r] of [[-5, -4, 4], [5, 3, 3], [-2, 7, 2.5]]) { g.beginPath(); g.arc(sx + x, sy + y, r, 0, 7); g.fill(); } }
     if (ui.view !== 'sky') paintField(VIEWS[ui.view]);
     land(day);
-    if (ui.view === 'sky') paintClouds(day); else if (ui.view !== 'wind') { g.globalAlpha = 0.45; paintClouds(1); g.globalAlpha = 1; }
-    if (ui.view !== 'sky') fieldMarks(); precipitation(dt); if (!calm) streaks(dt, ui.view === 'wind'); strike(now);
+    if (ui.over.clouds) if (ui.view === 'sky') paintClouds(day); else { g.globalAlpha = 0.45; paintClouds(1); g.globalAlpha = 1; }
+    lines(); precipitation(dt); if (!calm && ui.over.wind) streaks(dt, ui.view === 'wind'); strike(now);
     for (const km of [3, 6, 9]) { const y = Y(km * 1000); g.fillStyle = 'rgba(255,255,255,.55)'; g.fillRect(0, y, 8, 1.5); if (km < 9 || H > 380) tag(UI.us ? Math.round(km * 3.281) + ',000 ft' : km + ' km', 12, y + 5, 'left'); }
-    for (const [n, i] of [['Sea', 14], ['Town', TOWN], ['Mountain', 103], [W < 600 ? 'Valley' : 'Far valley', 131]]) tag(n, X(i), H - 9);
+    for (const [n, i] of [['Sea', 14], ['Town', TOWN], ['Mountain', 103], [W < 600 ? 'Valley' : 'Far valley', 131]]) tag(n, X(i), GY + 24);
     const p = sim.probe(probe.x, probe.z), px = X(p.i + 0.5), py = GY * (1 - (p.k + 0.5) / NZ);
     if (brush && brush.on) { g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.ellipse(px, py, W / 24, GY / 12 / 1.1, 0, 0, 7); g.stroke(); }
     g.strokeStyle = '#17232b'; g.lineWidth = 6; g.beginPath(); g.arc(px, py, 10, 0, 7); g.stroke(); g.strokeStyle = '#ffd21f'; g.lineWidth = 3; g.stroke(); g.fillStyle = '#ffd21f'; g.beginPath(); g.arc(px, py, 2.5, 0, 7); g.fill();

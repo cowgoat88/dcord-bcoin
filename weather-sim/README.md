@@ -4,18 +4,46 @@ Browser game that simulates weather at three scales: the whole Earth, the Califo
 coast and mountains, and one stretch of sea, town and mountain. Open `index.html` in any browser. No build step or server
 is needed.
 
-The dials sit left of the picture and the readings right of it. In a narrow window or on
-a phone, one panel at a time opens below or beside the picture. A mark on each slider
-shows the normal setting. **Challenges** at the top lists all thirteen.
+The weather fills the window. Everything else opens from buttons at the bottom left:
+
+- **Menu** holds the scale (globe, region, local), starting point, speed, brushes, dials,
+  units and all thirteen challenges. A mark on each slider shows the normal setting.
+- **Layers** picks one background and any number of layers on top of it.
+- The place name opens **This place**, with readings and the reason behind them.
+  **Charts** is beside it.
+- The pause button stops and starts time. Esc or the cross closes the panel.
+
+On a phone the panel fills the screen, except Layers, which leaves the picture in view.
+
+## Layers and colors
+
+Rain, pressure, clouds and wind can all be shown at once, over any background. The local
+view also has temperature lines. Pressure is drawn as lines with their values, a blue H
+on highs and a red L on lows: every 4 hPa, with thinner lines at 2 hPa in the region. The
+local view shows small differences from the average at each height, so its spacing varies.
+
+| Layer | Colors and limits |
+|---|---|
+| Temperature, humidity, wind speed, rain totals | National Weather Service standard color curves, 2018 summary |
+| Rain now (region) | NEXRAD radar reflectivity, 5 to 80 dBZ |
+| Buoyancy (local) | This project's own; the service has no standard for it |
+
+The service's PDF was not reachable when this was built. Its color curves were taken from
+the copy in the [Herbie](https://github.com/blaylockbk/Herbie) package, which credits it,
+and the radar colors from [MetPy](https://github.com/Unidata/MetPy). Herbie rounds the
+metric limits; here they are converted exactly from the service's own units. The model has
+no radar, so rain per hour is turned into reflectivity with the service's usual rule,
+Z = 300 R^1.4. The globe's jet stream and sea temperature reuse the wind and temperature
+colors.
 
 ## Play the globe
 
 - **Dials** change spin, tilt, sunlight, greenhouse gas, sea temperature, mountains
   and the day of the year. **Start from** offers four real days and ready-made planets.
 - **Brushes** warm, cool, moisten, dry or push the air, or drop a hurricane.
-- **Clouds** thins or hides the clouds in the satellite view.
-- **Views**: satellite, temperature, pressure, surface wind, jet stream, rain, sea
-  temperature. **Map** flattens the globe.
+- **Backgrounds**: satellite, plain map, temperature, humidity, surface wind, jet stream,
+  sea temperature. With clouds on, a slider sets how much cloud to draw. **Map** flattens
+  the globe.
 - **Click** anywhere for readings, the forces pushing the wind there, and why.
   **Open local weather here** carries that place's weather into the side view.
 - **Challenges**: seven, from turning storms around to saving a coast.
@@ -30,7 +58,7 @@ California from above with its real terrain, in cells about 15 km across.
   or live, from the newest run of the National Weather Service global model.
 - **Dials** change the sea, the incoming water vapor, sunlight, greenhouse gas and the
   height of the mountains.
-- **Views**: satellite, rain now, rain total, temperature, wind, pressure, humidity.
+- **Backgrounds**: satellite, plain map, temperature, wind, humidity, rain total.
 - **Click** a place for readings and the reason behind them. For past events, dots show
   what weather stations measured, and a chart compares them with the simulation.
 - The live start downloads about 29 MB, shown before it begins, and runs 48 hours. It
@@ -44,7 +72,7 @@ California from above with its real terrain, in cells about 15 km across.
 - **Dials** set sunshine, air temperature, cooling with height, humidity, sea
   temperature, wind and wind shear.
 - **Brushes** (free play only) warm, cool, moisten, dry or push the air you drag over.
-- **Views** color the air by temperature, humidity, pressure, wind or buoyancy.
+- **Backgrounds**: sky, temperature, humidity, wind, buoyancy.
 - **Probe**: click anywhere to read every value there, with a sentence on why the
   air is behaving that way. Open a reading for its definition.
 - **Challenges**: first cloud, sea breeze, fog, rain shadow, snow, thunderstorm.

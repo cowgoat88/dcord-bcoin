@@ -21,14 +21,19 @@
   const PRESETS = [['Real Earth, January', 0, {}], ['Real Earth, April', 1, {}], ['Real Earth, July', 2, {}], ['Real Earth, October', 3, {}], ['No spin', 0, { spin: 0 }], ['Backward Earth', 0, { spin: -1 }], ['Fast spin', 0, { spin: 4 }], ['Ice age', 3, { sun: 88, co2: -2 }], ['Hothouse', 2, { co2: 3, sea: 4 }], ['Sideways planet', 2, { tilt: 90 }]];
   const TOOLS = [['probe', 'Probe'], ['warm', 'Warm'], ['cool', 'Cool'], ['moisten', 'Moisten'], ['dry', 'Dry'], ['push', 'Push'], ['storm', 'Hurricane']];
   const SPEEDS = [[0, 'Pause'], [2, 'Slow'], [6, 'Normal'], [24, 'Fast']];
+  const S = UI.NWS, deg = v => F.temp(v).replace(/\.\d/, '');
+  // Backgrounds, one at a time. Colors and limits are the National Weather Service's
   const VIEWS = {
-    sky: { name: 'Satellite' },
-    temp: { name: 'Temperature', title: 'Air temperature', f: 'temp', lo: -45, hi: 45, ends: () => [F.temp(-45), F.temp(45)], stops: ['#4b2f8f', '#3b6fd8', '#6cc7e6', '#eef3e2', '#f7dc5a', '#ee8434', '#a3211b'] },
-    slp: { name: 'Pressure', title: 'Sea-level pressure', f: 'slp', lo: 970, hi: 1050, line: 5, ends: () => ['970 hPa', '1050 hPa'], stops: ['#8e1f16', '#e0694c', '#f6d9c6', '#f4f2e9', '#bcd8ee', '#4f94d0', '#123f86'] },
-    wind: { name: 'Wind', title: 'Surface wind', wind: ['u', 'v'], lo: 0, hi: 22, ends: () => ['Calm', F.speed(22)], stops: ['#173a4d', '#1f7f8b', '#55bd8f', '#d8dc63', '#f29a3c', '#d13b2a'] },
-    jet: { name: 'Jet', title: () => 'Wind near ' + F.height(11500), wind: ['uj', 'vj'], lo: 0, hi: 65, ends: () => ['Calm', F.speed(65)], stops: ['#1a2350', '#2d58a8', '#3fb1c4', '#e9e36a', '#f0852f', '#d42a55'] },
-    rain: { name: 'Rain', title: 'Rain and snow per day', f: 'rain', lo: 0, hi: 25, ends: () => ['Dry', F.rain(25) + ' or more'], stops: ['#d9c79a', '#e4e2c0', '#8fcbb9', '#3c93c4', '#2450a8', '#3a1c78', '#a02a8c'] },
-    sst: { name: 'Sea', title: 'Sea temperature', f: 'sst', sea: 1, lo: -2, hi: 34, ends: () => [F.temp(-2), F.temp(34)], stops: ['#123a7a', '#2f86c9', '#6fd0cf', '#d6ec9a', '#f8d34a', '#f07f2e', '#b41f3a'] }
+    sky: { name: 'Satellite', clouds: 1 }, map: { name: 'Plain map' },
+    temp: { name: 'Temperature', f: 'temp', band: S.temp, title: 'Air temperature near the ground', range: [1, 37], marks: [1, 10, 19, 28, 37], label: deg },
+    rh: { name: 'Humidity', f: 'rh', band: S.rh, title: 'Relative humidity', marks: [0, 4, 8, 11, 14], label: v => F.pct(v) },
+    wind: { name: 'Wind speed', wind: ['u', 'v'], band: S.wind, title: 'Surface wind', range: [0, 13], marks: [0, 4, 8, 12], label: v => F.speed(v) },
+    jet: { name: 'Jet stream', wind: ['uj', 'vj'], band: S.wind, title: () => 'Wind near ' + F.height(11500), marks: [0, 8, 12, 17], label: v => F.speed(v) },
+    sst: { name: 'Sea temperature', f: 'sst', sea: 1, band: S.temp, title: 'Sea temperature', range: [18, 34], marks: [18, 22, 26, 30, 34], label: deg }
+  };
+  const OVERS = {
+    rain: { name: 'Rain and snow', band: S.rain, title: 'Rain and snow in 24 hours', range: [2, 10], marks: [2, 4, 6, 8, 10], label: v => UI.us ? +(v / 25.4).toFixed(2) + '"' : v.toFixed(0) + ' mm' },
+    press: { name: 'Pressure' }, clouds: { name: 'Clouds', on: 1 }, wind: { name: 'Wind', on: 1 }
   };
   const READS = [
     ['temp', 'Air temperature', 'Set by sunlight, the surface below, and air blown in from elsewhere.'],
@@ -59,23 +64,23 @@
   const live = () => post({ cmd: 'rate', v: shown ? ui.rate : 0 });
   const ui = UI.scene('g-', {
     name: 'globe', root: 'world', noun: 'days', doneKey: 'gdone', menuTitle: 'Globe: the whole planet', dialTitle: 'Change the planet', rate: still ? 0 : 6, preset: 2,
-    dials: DIALS, presets: PRESETS, views: VIEWS, speeds: SPEEDS, tools: TOOLS, missions: MS,
+    dials: DIALS, presets: PRESETS, views: VIEWS, overs: OVERS, speeds: SPEEDS, tools: TOOLS, missions: MS,
     canvas: '<canvas id="g-gl" aria-hidden="true"></canvas><canvas id="g-cv" tabindex="0" role="img" aria-label="The Earth and its weather. Drag to turn it, arrow keys also turn it, plus and minus zoom, space pauses."></canvas>',
     extras: '<div id="g-zoom"><button id="g-in" aria-label="Zoom in">+</button><button id="g-out" aria-label="Zoom out">−</button><button id="g-flat" aria-pressed="false" aria-label="Flat map">Map</button></div>',
-    more: '<label class="clouds" id="g-cloudwrap">Clouds <span class="range free" id="g-cloudbar"><input type="range" id="g-clouds" min="0" max="100" step="5" aria-label="How much cloud to draw"></span></label>',
+    more: '<label class="pick" id="g-cloudwrap"><span>How much cloud to draw</span><span class="range free" id="g-cloudbar"><input type="range" id="g-clouds" min="0" max="100" step="5" aria-label="How much cloud to draw"></span></label>',
     side: `<section class="pane" data-pane="place"><h2 id="g-where">Click the globe</h2><p id="g-say"></p><div class="row"><button class="main" id="g-region" hidden>Open California from here</button><button class="main" id="g-open">Open local weather here</button></div><div>${READS.map(([k, n, t]) => `<details><summary><span>${n}</span><b id="g-r-${k}"></b></summary><p>${t}</p></details>`).join('')}</div></section>
 <section class="pane" data-pane="charts"><h3>What pushes the wind here</h3><svg id="g-arrows" role="img" aria-label="Arrows for wind, pressure push, Coriolis and friction at the chosen place"></svg><small id="g-force"></small></section>
 <section class="pane" data-pane="charts"><h3>Winds by latitude</h3><svg id="g-zonal" role="img" aria-label="Average west to east wind at each latitude, near the ground and at jet stream height"></svg><small>Average around the whole planet. Right of the line blows toward the east. The dashed line is the real Earth on the starting day.</small></section>
 <section class="pane" data-pane="charts"><h3>About this model</h3><small>It solves airflow, heat, moisture, sunlight and rain in 41,000 blocks of air, each about 400 km wide. Hurricanes are smaller than a block, so they run as a separate storm model carried by the simulated wind. Ocean and ice respond much faster than they really would. Changing the spin leaves the day 24 hours long, so you see the effect of spin alone. There are no ocean currents, so no El Niño. After the starting day the weather is Earth-like; it is not a forecast or a record.</small><small>Starting weather, sea and land: ERA5 through WeatherBench 2, containing modified Copernicus Climate Change Service information. Coastlines: Natural Earth.</small></section>`,
     values: () => dials, normal: () => ({ ...BASE, ...(ui.level ? ui.level.dials : {}) }), dial(k, v) { dials[k] = v; post({ cmd: 'set', k, v: k === 'co2' ? 2 ** v : v }); },
     intro: () => ({ title: 'Free play', brief: 'Drag to turn the Earth. Move a dial, or pick a brush and paint on the globe, and watch the weather rearrange itself over the next few days.' }),
-    changed(what) { if (what === 'rate') live(); if (what === 'view') { lutDirty = fresh = true; $('cloudwrap').hidden = ui.view !== 'sky'; } readouts(); },
+    changed(what) { if (what === 'rate') live(); if (what === 'view') { lutDirty = fresh = true; $('cloudwrap').hidden = !ui.over.clouds; } readouts(); },
     load: id => load(id), units() { ui.render(); readouts(); }, show(on) { shown = on; if (booted) live(); },
     state: () => ({ view: ui.view, preset: ui.preset, rate: ui.rate, spot, lon0, lat0, dials: { ...dials }, level: ui.level ? ui.level.id : '' }),
     restore(s) {
       if (!booted) { saved = s; return; } if (VIEWS[s.view]) ui.view = s.view; if (PRESETS[s.preset]) ui.preset = s.preset; if (SPEEDS.some(r => r[0] === s.rate)) ui.rate = s.rate;
       const keep = {}; for (const [k, , a, b] of DIALS) if (k !== 'doy' && s.dials && Number.isFinite(s.dials[k])) keep[k] = clamp(s.dials[k], a, b);
-      load(s.level || '', keep); lutDirty = true; $('cloudwrap').hidden = ui.view !== 'sky';
+      load(s.level || '', keep); lutDirty = true; $('cloudwrap').hidden = !ui.over.clouds;
       if (s.spot && Number.isFinite(s.spot.lat) && Number.isFinite(s.spot.lon)) spot = s.spot; if (Number.isFinite(s.lon0) && Number.isFinite(s.lat0)) { lon0 = s.lon0; lat0 = s.lat0; }
     }
   });
@@ -128,7 +133,7 @@
   });
   const lift = e => { if (!touch.has(e.pointerId)) return; const p = touch.get(e.pointerId); touch.delete(e.pointerId); if (brush) { spot = { lat: brush.lat, lon: brush.lon }; brush = null; } else if (moved < 7 && ui.tool === 'probe' && e.type === 'pointerup') { const at = unproject(...p); if (at) { spot = at; readouts(); } vx = vy = 0; } };
   cv.addEventListener('pointerup', lift); cv.addEventListener('pointercancel', lift);
-  cv.addEventListener('wheel', e => { if (!e.ctrlKey && document.activeElement !== cv && document.documentElement.scrollHeight > innerHeight + 1) return; /* let a scrolling page scroll */ e.preventDefault(); doZoom(Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
+  cv.addEventListener('wheel', e => { e.preventDefault(); doZoom(Math.exp(-e.deltaY * 0.0015)); }, { passive: false });
   cv.addEventListener('keydown', e => {
     const d = { ArrowLeft: [40, 0], ArrowRight: [-40, 0], ArrowUp: [0, 40], ArrowDown: [0, -40] }[e.key];
     if (d) rotate(...d); else if (e.key === '+' || e.key === '=') doZoom(1.2); else if (e.key === '-') doZoom(1 / 1.2); else if (e.key === ' ') ui.pause(); else if (e.key === 'Enter') { spot = { lat: lat0, lon: lon0 }; readouts(); } else return; e.preventDefault();
@@ -137,7 +142,8 @@
   // ---------- shader ----------
   const VS = '#version 300 es\nin vec2 p;void main(){gl_Position=vec4(p,0.,1.);}';
   const FS = `#version 300 es
-precision highp float;out vec4 col;uniform vec2 res;uniform float R,lat0,lon0,time,flatMap,mode,lo,hi,line,seaOnly,cloudy;uniform vec3 sun;uniform sampler2D baseT,A,B,lut;
+precision highp float;out vec4 col;uniform vec2 res;uniform float R,lat0,lon0,time,flatMap,mode,lo,hi,seaOnly,cloudy,rainy,wash,rainLo,rainHi;uniform vec3 sun;uniform sampler2D baseT,A,B,lut;
+vec3 band(float v,float a,float b,float row){float x=(v-a)/(b-a),w=fwidth(x)*.35;vec3 s=vec3(0.);for(int i=-1;i<=1;i++)s+=texture(lut,vec2(clamp(x+w*float(i),.0005,.9995),row)).rgb;return s/3.;}
 const float PI=3.14159265;
 float h3(vec3 p){p=fract(p*vec3(.1031,.1030,.0973));p+=dot(p,p.yxz+33.33);return fract((p.x+p.y)*p.z);}
 float vn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(h3(i),h3(i+vec3(1,0,0)),f.x),mix(h3(i+vec3(0,1,0)),h3(i+vec3(1,1,0)),f.x),f.y),mix(mix(h3(i+vec3(0,0,1)),h3(i+vec3(1,0,1)),f.x),mix(h3(i+vec3(0,1,1)),h3(i+vec3(1,1,1)),f.x),f.y),f.z);}
@@ -155,26 +161,28 @@ void main(){vec2 q=(gl_FragCoord.xy-res*.5)/R;float rim=1.,edge=1.;vec2 ll;
  vec3 c=b.rgb;float shore=lod<.5?cubS(baseT,uv,vec2(1024.,512.)).a:b.a;
  float sn=0.;if(b.a>.5&&d.g>.8)sn=smoothstep(2.,16.,d.g+(fbm(n*45.)-.48)*min(d.g,30.)*2.2);c=mix(c,vec3(.95,.97,1.),sn*.92);
  float ic=smoothstep(.25,.65,d.r+(vn(n*60.)-.5)*.35)*(1.-step(.5,b.a));c=mix(c,vec3(.86,.93,.97),ic*.95);
+ vec2 w=d.ba;vec3 east=vec3(-sin(ll.x),cos(ll.x),0.),nor=vec3(-sin(ll.y)*cos(ll.x),-sin(ll.y)*sin(ll.x),cos(ll.y));vec3 fl=(east*w.x+nor*w.y)*.011;
+ float t1=fract(time),t2=fract(time+.5);float n1=fbm((n-fl*t1)*vec3(13.,13.,19.)+floor(time)*3.7),n2=fbm((n-fl*t2)*vec3(13.,13.,19.)+floor(time+.5)*3.7+50.);
+ float ns=mix(n2,n1,1.-abs(2.*t1-1.));
+ float thick=clamp(a.b*.45+a.a*.05,0.,1.);float k=smoothstep(.5,1.,a.g+(ns-.48)*1.9)*(.72+.28*thick)*cloudy;
  if(mode<.5){
-  vec2 w=d.ba;vec3 east=vec3(-sin(ll.x),cos(ll.x),0.),nor=vec3(-sin(ll.y)*cos(ll.x),-sin(ll.y)*sin(ll.x),cos(ll.y));vec3 fl=(east*w.x+nor*w.y)*.011;
-  float t1=fract(time),t2=fract(time+.5);float n1=fbm((n-fl*t1)*vec3(13.,13.,19.)+floor(time)*3.7),n2=fbm((n-fl*t2)*vec3(13.,13.,19.)+floor(time+.5)*3.7+50.);
-  float ns=mix(n2,n1,1.-abs(2.*t1-1.));
-  float thick=clamp(a.b*.45+a.a*.05,0.,1.);float k=smoothstep(.5,1.,a.g+(ns-.48)*1.9)*(.72+.28*thick)*cloudy;
   float spec=b.a<.5?pow(max(0.,dot(n,normalize(sph(vec2(lon0,lat0))+sun))),50.)*.22*dayl*(1.-ic)*(1.-flatMap):0.;c+=spec;
   vec3 night=c*vec3(.24,.32,.48)+vec3(.012,.02,.04);vec3 day=c*(.62+.55*clamp(up,0.,1.));vec3 g=mix(night,day,dayl);
   vec3 wh=mix(vec3(.30,.36,.48),mix(vec3(.80,.84,.89),vec3(1.),thick)*(.72+.34*clamp(up,0.,1.)),dayl);
   c=mix(g,wh,k*.93);
  }else{
-  float v=a.r;vec3 f=texture(lut,vec2(clamp((v-lo)/(hi-lo),.003,.997),.5)).rgb;if(seaOnly>.5&&b.a>.5)f=vec3(.30,.33,.33)+.12*c;
-  if(line>.0){float x=v/line,fw=max(fwidth(x),1e-4);float l=1.-smoothstep(.6,1.5,abs(fract(x-.5)-.5)/fw);f=mix(f,vec3(.09,.14,.17),l*.55);}
-  f*=mix(.72,1.,dayl);float fs=max(fwidth(shore),.02);
-  c=mix(f,vec3(.07,.11,.14),(1.-smoothstep(.5,1.3,abs(shore-.5)/fs))*.85);
+  vec3 gray=b.a>.5?vec3(.80,.80,.77)+(dot(c,vec3(.333))-.5)*.25:vec3(.64,.68,.72);vec3 f=mode>1.5?band(a.r,lo,hi,.25):gray;if(seaOnly>.5&&b.a>.5)f=gray;
+  c=mix(f,vec3(.97),k*wash);
  }
- if(flatMap<.5){float at=pow(1.-rim,3.);c=mix(c,vec3(.45,.70,.96)*(.25+.75*dayl),at*.55);}
+ float ra=smoothstep(rainLo*.98,rainLo*1.02,a.a)*rainy;c=mix(c,band(a.a,rainLo,rainHi,.75),ra*.85);
+ if(rainy>.5&&mode>1.5)c=mix(c,vec3(1.),(1.-smoothstep(.6,1.6,abs(a.a-rainLo)/max(fwidth(a.a),1e-4)))*.9);
+ if(mode>.5||rainy>.5){float fs=max(fwidth(shore),.02);c=mix(c,vec3(.07,.11,.14),(1.-smoothstep(.5,1.3,abs(shore-.5)/fs))*.85);}
+ if(flatMap<.5){float at=pow(1.-rim,3.);c=mix(c,vec3(.45,.70,.96)*(mode<.5?.25+.75*dayl:1.),at*(mode<.5?.55:.3));}
  col=vec4(c*edge,edge);}`;
   const gc = $('gl'), gl = gc.getContext('webgl2', { premultipliedAlpha: true, antialias: false }); let U = {}, texA, texB, texL, bufA = new Float32Array(N * 4), bufB = new Float32Array(N * 4), map2d = null;
-  const hex = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
-  const lutOf = v => { const c = v.stops.map(hex), l = new Uint8Array(256 * 4); for (let i = 0; i < 256; i++) { const f = i / 255 * (c.length - 1), a = Math.min(f | 0, c.length - 2); for (let j = 0; j < 3; j++) l[i * 4 + j] = mix(c[a][j], c[a + 1][j], f - a); l[i * 4 + 3] = 255; } return l; };
+  // Color strips for the shader, 2048 steps so narrow bands keep their place. Row 0 is the background, row 1 the rain
+  const ends = v => { const [a, b] = v.range || [0, v.band.css.length]; return [v.band.at[a], v.band.at[b]]; };
+  const strip = v => { const [lo, hi] = ends(v), l = new Uint8Array(2048 * 4); for (let i = 0; i < 2048; i++) l.set([...v.band.rgb[v.band.code(lo + (hi - lo) * (i + 0.5) / 2048)], 255], i * 4); return l; };
 
   function basePixels() { // land colour from vegetation and height, with hill shading; alpha marks land
     const w = E.coast.W, h = E.coast.H, bits = atob(E.coast.d), fw = E.fine.W, fh = E.fine.H, ht = GlobeSim.unpack(E.fine.height), vg = GlobeSim.unpack(E.fine.veg), px = new Uint8Array(w * h * 4);
@@ -194,7 +202,7 @@ void main(){vec2 q=(gl_FragCoord.xy-res*.5)/R;float rim=1.,edge=1.;vec2 ll;
   function setupGL() {
     if (!gl) return false; const sh = (t, s) => { const x = gl.createShader(t); gl.shaderSource(x, s); gl.compileShader(x); if (!gl.getShaderParameter(x, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(x)); return x; };
     const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(p); gl.useProgram(p); gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW); gl.enableVertexAttribArray(0); gl.bindAttribLocation(p, 0, 'p'); gl.vertexAttribPointer(gl.getAttribLocation(p, 'p'), 2, gl.FLOAT, false, 0, 0);
-    for (const n of ['res', 'R', 'lat0', 'lon0', 'time', 'flatMap', 'mode', 'lo', 'hi', 'line', 'seaOnly', 'cloudy', 'sun', 'baseT', 'A', 'B', 'lut']) U[n] = gl.getUniformLocation(p, n);
+    for (const n of ['res', 'R', 'lat0', 'lon0', 'time', 'flatMap', 'mode', 'lo', 'hi', 'seaOnly', 'cloudy', 'rainy', 'wash', 'rainLo', 'rainHi', 'sun', 'baseT', 'A', 'B', 'lut']) U[n] = gl.getUniformLocation(p, n);
     const tex = (u, f) => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + u); gl.bindTexture(gl.TEXTURE_2D, t); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, f); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR); return t; };
     tex(0, gl.LINEAR_MIPMAP_LINEAR); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, baseMap.w, baseMap.h, 0, gl.RGBA, gl.UNSIGNED_BYTE, baseMap.px); gl.generateMipmap(gl.TEXTURE_2D);
     texA = tex(1, gl.LINEAR); texB = tex(2, gl.LINEAR); texL = tex(3, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -204,14 +212,19 @@ void main(){vec2 q=(gl_FragCoord.xy-res*.5)/R;float rim=1.,edge=1.;vec2 ll;
   if (!useGL) { flat = true; $('flat').hidden = true; map2d = document.createElement('canvas'); map2d.width = 384; map2d.height = 192; }
   const value = (v, c) => v.f ? o[v.f][c] : Math.hypot(o[v.wind[0]][c], o[v.wind[1]][c]);
   function upload() {
-    const v = VIEWS[ui.view], q = v.stops;
+    const v = VIEWS[ui.view], q = v.band;
     for (let c = 0; c < N; c++) { const a = c * 4; bufA[a] = q ? value(v, c) : 0; bufA[a + 1] = o.cloud[c]; bufA[a + 2] = o.cloudHi[c]; bufA[a + 3] = o.rain[c]; bufB[a] = o.ice[c]; bufB[a + 1] = Math.min(20, o.snow[c]); bufB[a + 2] = o.u5[c]; bufB[a + 3] = o.v5[c]; }
     for (const [u, t, b] of [[1, texA, bufA], [2, texB, bufB]]) { gl.activeTexture(gl.TEXTURE0 + u); gl.bindTexture(gl.TEXTURE_2D, t); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, NX, NY, 0, gl.RGBA, gl.FLOAT, b); }
-    if (lutDirty && q) { gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, texL); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, lutOf(v)); lutDirty = false; }
+    if (lutDirty) { const two = new Uint8Array(2048 * 8); if (q) two.set(strip(v)); two.set(strip(OVERS.rain), 2048 * 4); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, texL); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 2048, 2, 0, gl.RGBA, gl.UNSIGNED_BYTE, two); lutDirty = false; }
   }
   function flatFallback() { // no graphics card: colour a small map and stretch it
-    const w = 384, h = 192, x = map2d.getContext('2d'), im = x.createImageData(w, h), v = VIEWS[ui.view], l = v.stops && lutOf(v);
-    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const lat = (0.5 - (j + 0.5) / h) * PI, lon = (i + 0.5) / w * 2 * PI, q = (j * w + i) * 4, m = ((baseMap.h - 1 - Math.floor((j + 0.5) / h * baseMap.h)) * baseMap.w + Math.floor((i + 0.5) / w * baseMap.w)) * 4, c = cellOf(lat, lon); let r = [baseMap.px[m], baseMap.px[m + 1], baseMap.px[m + 2]]; if (l && !(v.sea && baseMap.px[m + 3])) { const s = v.f ? sample(o[v.f], lat, lon) : Math.hypot(sample(o[v.wind[0]], lat, lon), sample(o[v.wind[1]], lat, lon)), k = clamp((s - v.lo) / (v.hi - v.lo), 0, 1) * 255 | 0; r = r.map((b, n) => mix(b, l[k * 4 + n], 0.8)); } else { const s = o.snow[c] > 8 || o.ice[c] > 0.4 ? 0.9 : 0, cl = clamp(sample(o.cloud, lat, lon) * 1.6 - 0.75, 0, 0.9) * cloudy; r = r.map(b => mix(mix(b, 240, s), 250, l ? 0 : cl)); } im.data.set([...r, 255], q); }
+    const w = 384, h = 192, x = map2d.getContext('2d'), im = x.createImageData(w, h), v = VIEWS[ui.view], rain = OVERS.rain.band;
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+      const lat = (0.5 - (j + 0.5) / h) * PI, lon = (i + 0.5) / w * 2 * PI, q = (j * w + i) * 4, m = ((baseMap.h - 1 - Math.floor((j + 0.5) / h * baseMap.h)) * baseMap.w + Math.floor((i + 0.5) / w * baseMap.w)) * 4, c = cellOf(lat, lon), isLand = baseMap.px[m + 3]; let r = [baseMap.px[m], baseMap.px[m + 1], baseMap.px[m + 2]];
+      if (ui.view === 'sky') { if (o.snow[c] > 8 || o.ice[c] > 0.4) r = r.map(b => mix(b, 240, 0.9)); } else { const k = isLand ? 200 + (r[1] - 120) * 0.2 : 168; r = [k, k + 4, k + 8]; if (v.band && !(v.sea && isLand)) r = v.band.rgb[Math.max(0, v.band.code(v.f ? sample(o[v.f], lat, lon) : Math.hypot(sample(o[v.wind[0]], lat, lon), sample(o[v.wind[1]], lat, lon))))]; }
+      if (ui.over.clouds) { const k = clamp(sample(o.cloud, lat, lon) * 1.6 - 0.75, 0, 0.9) * cloudy * (v.band ? 0.55 : 1); r = r.map(b => mix(b, 250, k)); }
+      if (ui.over.rain) { const k = rain.code(sample(o.rain, lat, lon)); if (k >= OVERS.rain.range[0]) r = r.map((b, n) => mix(b, rain.rgb[k][n], 0.85)); } im.data.set([...r, 255], q);
+    }
     x.putImageData(im, 0, 0);
   }
   const size = new ResizeObserver(() => { const r = cv.getBoundingClientRect(), d = Math.min(2, devicePixelRatio || 1); W = r.width; H = r.height; if (!W) return; cv.width = Math.round(W * d); cv.height = Math.round(H * d); g.setTransform(d, 0, 0, d, 0, 0); const q = Math.min(d, 1.5); gc.width = Math.round(W * q); gc.height = Math.round(H * q); if (o) readouts(); });
@@ -219,7 +232,8 @@ void main(){vec2 q=(gl_FragCoord.xy-res*.5)/R;float rim=1.,edge=1.;vec2 ll;
   // ---------- overlay drawing ----------
   const dots = Array.from({ length: 1500 }, () => ({ la: 0, lo: 0, a: 1e9, n: 0, t: new Float32Array(16) }));
   function streaks(dt) {
-    const hi = ui.view === 'jet', U5 = hi ? o.uj : o.u, V5 = hi ? o.vj : o.v, k = (hi ? 0.0045 : 0.011) / Math.sqrt(zoom), dim = ui.view === 'sky' ? 0.42 : 0.85, bright = ui.view === 'slp' || ui.view === 'temp' || ui.view === 'rain';
+    if (!ui.over.wind) return;
+    const hi = ui.view === 'jet', U5 = hi ? o.uj : o.u, V5 = hi ? o.vj : o.v, k = (hi ? 0.0045 : 0.011) / Math.sqrt(zoom), dim = ui.view === 'sky' ? 0.42 : 0.85, bright = ui.view !== 'sky';
     const count = Math.min(dots.length, Math.round(W * H / 420)), fast = new Path2D(), slow = new Path2D();
     for (let n = 0; n < count; n++) {
       const p = dots[n]; p.a += dt;
@@ -245,20 +259,29 @@ void main(){vec2 q=(gl_FragCoord.xy-res*.5)/R;float rim=1.,edge=1.;vec2 ll;
   }
   function highsLows() {
     const p = o.slp, put = []; for (let j = 5; j < NY - 5; j++) for (let i = 0; i < NX; i++) { const c = j * NX + i; if (o.zs[c] > 900) continue; let hi = true, lo = true, sum = 0, n = 0; const wide = Math.min(8, Math.round(3 / Math.cos((j + 0.5 - NY / 2) * PI / NY))); for (let a = -3; a <= 3 && (hi || lo); a++) for (let b = -wide; b <= wide; b++) { if (!a && !b) continue; const v = p[(j + a) * NX + (i + b + NX) % NX]; if (v >= p[c]) hi = false; if (v <= p[c]) lo = false; sum += v; n++; } if (hi && p[c] - sum / n > 3) put.push([c, 'H']); if (lo && sum / n - p[c] > 3) put.push([c, 'L']); }
-    for (const [c, t] of put) { const [x, y, z] = project(((c / NX | 0) + 0.5) / NY * PI - PI / 2, (c % NX + 0.5) / NX * 2 * PI); if (z < 0.15) continue; g.font = '700 26px "Barlow Semi Condensed",sans-serif'; g.textAlign = 'center'; g.lineWidth = 4; g.strokeStyle = '#fffdf3'; g.strokeText(t, x, y + 9); g.fillStyle = t === 'H' ? '#123f86' : '#8e1f16'; g.fillText(t, x, y + 9); }
+    return put.map(([c, t]) => [((c / NX | 0) + 0.5) / NY * PI - PI / 2, (c % NX + 0.5) / NX * 2 * PI, t]);
   }
+  // Lines of equal pressure, found on a grid twice as fine and smoothed so they curve. Ends are [latitude, longitude]
+  let bars = null, centers = [];
+  function isobars() {
+    const w = NX * 2 + 1, h = NY * 2, f = new Float32Array(w * h), p = o.slp, B = t => [(1 - t) ** 3 / 6, (4 - 6 * t * t + 3 * t ** 3) / 6, (1 + 3 * t + 3 * t * t - 3 * t ** 3) / 6, t ** 3 / 6];
+    for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) { const x = i / 2 - 0.25, y = j / 2 - 0.25, a = Math.floor(x), b = Math.floor(y), u = B(x - a), v = B(y - b); let s = 0; for (let m = 0; m < 4; m++) for (let n = 0; n < 4; n++) s += v[m] * u[n] * p[clamp(b + m - 1, 0, NY - 1) * NX + (a + n - 1 + NX) % NX]; f[j * w + i] = s; }
+    bars = UI.contours(f, w, h, 4); centers = highsLows();
+  }
+  const SEE = (x, y) => { const q = project(y / (NY * 2) * PI - PI / 2, x / (NX * 2) * 2 * PI); return q[2] < 0.06 ? null : q; };
+  function pressure() { if (!bars) return; UI.drawLines(g, bars, SEE, { ...UI.ISOBARS, W, H, gap: clamp(R * 0.55, 90, 170) }); for (const [la, lo, t] of centers) { const [x, y, z] = project(la, lo); if (z > 0.15) UI.letter(g, t, x, y); } }
   function graticule() { g.strokeStyle = 'rgba(255,255,255,.22)'; g.lineWidth = 1; for (const la of [0, 23.4, -23.4]) { g.beginPath(); let on = false, lx = 0; g.setLineDash(la ? [3, 6] : []); for (let q = 0; q <= 120; q++) { const [x, y, z] = project(la / D, lon0 - PI + q / 120 * 2 * PI + 1e-6); if (z < 0.01 || on && Math.abs(x - lx) > 80) { on = false; if (z < 0.01) continue; } if (on) g.lineTo(x, y); else g.moveTo(x, y); on = true; lx = x; } g.stroke(); } g.setLineDash([]); }
 
   let cloudClock = 0;
   function draw(dt, now) {
-    radius(); g.clearRect(0, 0, W, H); if (!o) return;
+    radius(); g.clearRect(0, 0, W, H); if (!o) return; if (ui.over.press && (fresh || !bars)) isobars();
     cloudClock += dt * clamp(ui.rate / 6, 0, 2) * 0.22;
     if (useGL) {
       if (fresh || lutDirty) upload(); const v = VIEWS[ui.view], k = gc.width / W, sd = o.sub[1], sl = o.sub[0]; gl.viewport(0, 0, gc.width, gc.height);
-      gl.uniform2f(U.res, gc.width, gc.height); gl.uniform1f(U.R, R * k); gl.uniform1f(U.lat0, lat0); gl.uniform1f(U.lon0, lon0); gl.uniform1f(U.time, cloudClock % 997); gl.uniform1f(U.flatMap, flat ? 1 : 0); gl.uniform1f(U.mode, v.stops ? 1 : 0); gl.uniform1f(U.lo, v.lo || 0); gl.uniform1f(U.hi, v.hi || 1); gl.uniform1f(U.line, v.line || 0); gl.uniform1f(U.seaOnly, v.sea || 0); gl.uniform1f(U.cloudy, cloudy); gl.uniform3f(U.sun, Math.cos(sd) * Math.cos(sl), Math.cos(sd) * Math.sin(sl), Math.sin(sd));
+      gl.uniform2f(U.res, gc.width, gc.height); gl.uniform1f(U.R, R * k); gl.uniform1f(U.lat0, lat0); gl.uniform1f(U.lon0, lon0); gl.uniform1f(U.time, cloudClock % 997); gl.uniform1f(U.flatMap, flat ? 1 : 0); const [lo, hi] = v.band ? ends(v) : [0, 1], [rl, rh] = ends(OVERS.rain); gl.uniform1f(U.mode, v.band ? 2 : ui.view === 'sky' ? 0 : 1); gl.uniform1f(U.lo, lo); gl.uniform1f(U.hi, hi); gl.uniform1f(U.seaOnly, v.sea || 0); gl.uniform1f(U.cloudy, ui.over.clouds ? cloudy : 0); gl.uniform1f(U.wash, v.band ? 0.55 : 0.92); gl.uniform1f(U.rainy, ui.over.rain ? 1 : 0); gl.uniform1f(U.rainLo, rl); gl.uniform1f(U.rainHi, rh); gl.uniform3f(U.sun, Math.cos(sd) * Math.cos(sl), Math.cos(sd) * Math.sin(sl), Math.sin(sd));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
     } else { if (fresh) flatFallback(); const w = 2 * PI * R, h = PI * R, y = H / 2 - (PI / 2 - lat0) * R; g.imageSmoothingEnabled = true; g.save(); g.beginPath(); g.rect(W / 2 - w / 2, 0, w, H); g.clip(); for (let x = W / 2 + wrap(-lon0) * R - w; x < W; x += w) g.drawImage(map2d, x, y, w + 1, h); g.restore(); }
-    fresh = false; graticule(); if (!still) streaks(ui.rate ? dt : dt * 0.25); if (ui.view === 'slp') highsLows(); storms(ui.rate ? now : 0);
+    fresh = false; graticule(); if (!still) streaks(ui.rate ? dt : dt * 0.25); if (ui.over.press) pressure(); storms(ui.rate ? now : 0);
     const [x, y, z] = project(spot.lat, spot.lon); if (z > 0.03) { g.strokeStyle = '#17232b'; g.lineWidth = 6; g.beginPath(); g.arc(x, y, 9, 0, 7); g.stroke(); g.strokeStyle = '#ffd21f'; g.lineWidth = 3; g.stroke(); }
     if (brush) { g.strokeStyle = '#ffd21f'; g.lineWidth = 2; g.beginPath(); g.arc(brush.x, brush.y, R * 1100 / 6371, 0, 7); g.stroke(); if (ui.tool === 'push') { g.beginPath(); g.moveTo(brush.x, brush.y); g.lineTo(brush.x + brush.dx * 5, brush.y - brush.dy * 5); g.lineWidth = 4; g.stroke(); } }
   }

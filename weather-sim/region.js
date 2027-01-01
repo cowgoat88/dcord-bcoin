@@ -16,15 +16,18 @@
   const EVENTS = [['2022-12', "New Year's Eve storm, 2022"], ['2023-01', 'Bomb cyclone, January 2023'], ['2021-01', 'Big Sur storm, January 2021'], ['2019-02', 'Russian River flood, 2019'], ['2017-02', 'Oroville storms, 2017'], ['2017-12', 'Santa Ana winds, 2017'], ['2020-09', 'Record heat, September 2020'], ['2020-07', 'Summer sea cloud, July 2020']];
   const PRESETS = [...EVENTS.map(([id, n]) => [n, id]), ['The globe, as it is now', 'globe'], ['Live, from the National Weather Service', 'live']];
   const SPEEDS = [[0, 'Pause'], [0.25, 'Slow'], [1, 'Normal'], [6, 'Fast']];
-  const WET = ['#d9c79a00', '#8fcbb9', '#3c93c4', '#2450a8', '#3a1c78', '#a02a8c'];
+  const N = UI.NWS;
+  // Backgrounds, one at a time. Colors and limits are the National Weather Service's
   const VIEWS = {
-    sky: { name: 'Satellite' },
-    rate: { name: 'Rain', title: 'Rain and snow per hour', f: 'rate', lo: 0, hi: 12, curve: 0.5, clear: 1, ends: () => ['Dry', F.rain(12) + ' or more'], stops: WET },
-    total: { name: 'Total', title: () => 'Rain and snow so far' + (stations.length && now !== 'live' ? '. Dots: measured, full days' : ''), f: 'rain', lo: 0, hi: 200, curve: 0.5, clear: 1, ends: () => ['Dry', F.rain(200) + ' or more'], stops: WET },
-    temp: { name: 'Temperature', title: () => 'Air temperature' + (stations.length ? now === 'live' ? '. Dots: measured' : ". Dots: day's measured high" : ''), f: 't2', lo: -10, hi: 45, ends: () => [F.temp(-10), F.temp(45)], stops: ['#4b2f8f', '#3b6fd8', '#6cc7e6', '#d5ecc9', '#f7dc5a', '#ee8434', '#a3211b'] },
-    wind: { name: 'Wind', title: 'Wind near the ground', wind: 1, lo: 0, hi: 22, ends: () => ['Calm', F.speed(22)], stops: ['#173a4d', '#1f7f8b', '#55bd8f', '#d8dc63', '#f29a3c', '#d13b2a'] },
-    slp: { name: 'Pressure', title: 'Sea-level pressure', f: 'slp', lo: 985, hi: 1035, line: 2, ends: () => ['985 hPa', '1035 hPa'], stops: ['#8e1f16', '#e0694c', '#f6d9c6', '#f4f2e9', '#bcd8ee', '#4f94d0', '#123f86'] },
-    rh: { name: 'Humidity', title: 'Relative humidity', f: 'rh', lo: 0, hi: 100, ends: () => ['0%', '100%'], stops: ['#b98545', '#e6cf96', '#d5e8c9', '#58b7ad', '#165fa8', '#0c2f78'] }
+    sky: { name: 'Satellite', clouds: 1 }, map: { name: 'Plain map' },
+    temp: { name: 'Temperature', f: 't2', band: N.temp, title: () => 'Air temperature' + (stations.length ? now === 'live' ? '. Dots: measured' : ". Dots: day's measured high" : ''), range: [13, 38], marks: [13, 19, 25, 31, 37], label: v => F.temp(v).replace(/\.\d/, '') },
+    wind: { name: 'Wind speed', wind: 1, band: N.wind, title: 'Wind near the ground', range: [0, 13], marks: [0, 4, 8, 12], label: v => F.speed(v) },
+    rh: { name: 'Humidity', f: 'rh', band: N.rh, title: 'Relative humidity', marks: [0, 4, 8, 11, 14], label: v => F.pct(v) },
+    total: { name: 'Rain total', f: 'rain', band: N.rain, from: 1, title: () => 'Rain and snow so far' + (stations.length && now !== 'live' ? '. Dots: measured, full days' : ''), range: [1, 14], marks: [1, 5, 8, 11, 14], label: v => UI.us ? +(v / 25.4).toFixed(2) + '"' : v < 1 ? v.toFixed(1) : v.toFixed(0) + ' mm' }
+  };
+  const OVERS = {
+    rain: { name: 'Rain and snow', on: 1, band: N.radar, title: () => `Rain now, dBZ. 30 is ${F.rain(N.radar.at[5])} an hour`, marks: [0, 3, 6, 9, 12, 15], label: (v, i) => 5 + i * 5 },
+    press: { name: 'Pressure', on: 1 }, clouds: { name: 'Clouds', on: 1 }, wind: { name: 'Wind', on: 1 }
   };
   const READS = [
     ['temp', 'Temperature', 'Two meters above the ground, averaged over about 15 km. Valleys and peaks inside that area differ.'],
@@ -46,7 +49,7 @@
 
   const ui = UI.scene('a-', {
     name: 'region', root: 'area', noun: 'hours', doneKey: 'adone', menuTitle: 'Region', dialTitle: 'Change the setting', rate: still ? 0 : 1, preset: 0,
-    dials: DIALS, presets: PRESETS, views: VIEWS, speeds: SPEEDS, tools: [['probe', 'Probe']], missions: [],
+    dials: DIALS, presets: PRESETS, views: VIEWS, overs: OVERS, speeds: SPEEDS, tools: [['probe', 'Probe']], missions: [],
     canvas: '<canvas id="a-cv" tabindex="0" role="img" aria-label="Map of the region and its weather. Drag to move it, plus and minus zoom, arrow keys move the chosen place, space pauses."></canvas>',
     extras: '<div id="a-zoom"><button id="a-in" aria-label="Zoom in">+</button><button id="a-out" aria-label="Zoom out">−</button></div><div class="note" id="a-note" role="status" hidden></div>',
     side: `<section class="pane" data-pane="place"><h2 id="a-where">Click the map</h2><p id="a-say"></p><p id="a-station" hidden></p><button class="main" id="a-open">Open local weather here</button><div>${READS.map(([k, n, t]) => `<details><summary><span>${n}</span><b id="a-r-${k}"></b></summary><p>${t}</p></details>`).join('')}</div></section>
@@ -105,8 +108,6 @@
   const title = s => s.toLowerCase().replace(/\b[a-z]/g, c => c.toUpperCase()).replace(/\b(Ap|Intl|Muni|Rs|Afb|Rgnl|Wfo|Asos|Uss|Usc)\b/g, m => ({ Ap: 'Airport', Intl: 'International', Muni: 'Municipal', Rs: 'Ranger Station', Afb: 'AFB', Rgnl: 'Regional' }[m] || '')).replace(/\s+/g, ' ').trim();
   const place = () => { for (const s of stations) s.cell = cellAt(s); };
   const cellAt = p => clamp(Math.floor((p.lat - R.south) / R.dlat), 0, R.NY - 1) * R.NX + clamp(Math.floor((p.lon - R.west) / R.dlon), 0, R.NX - 1);
-  const hex = h => [1, 3, 5, 7].map(i => h.length > i ? parseInt(h.slice(i, i + 2), 16) : 255), ramp = (stops, t) => { const x = clamp(t, 0, 1) * (stops.length - 1), i = Math.min(stops.length - 2, x | 0), a = hex(stops[i]), b = hex(stops[i + 1]); return a.map((v, k) => mix(v, b[k], x - i)); };
-  const LUT = {}; for (const k in VIEWS) if (VIEWS[k].stops) { const t = LUT[k] = new Uint8Array(1024); for (let i = 0; i < 256; i++) ramp(VIEWS[k].stops, i / 255).forEach((v, c) => t[i * 4 + c] = v); }
   function prepare() {
     MW = R.map.W; MH = R.map.H; landBits = RegionSim.bytes(R.map.land); heights = RegionSim.unpack(R.map.height); const forest = RegionSim.unpack(R.forest), grass = RegionSim.unpack(R.grass), { NX, NY } = R, m = MW / NX; landCell = RegionSim.unpack(R.land); zCell = RegionSim.unpack(R.zs);
     base = new Float32Array(MW * MH * 3); noise = new Float32Array(MW * MH); const isLand = n => landBits[n >> 3] >> (n & 7) & 1, smooth = (f, x, y) => { x = clamp(x / m - 0.5, 0, NX - 1.001); y = clamp(y / m - 0.5, 0, NY - 1.001); const i = x | 0, j = y | 0, a = x - i, b = y - j, c = j * NX + i; return (f[c] * (1 - a) + f[c + 1] * a) * (1 - b) + (f[c + NX] * (1 - a) + f[c + NX + 1] * a) * b; };
@@ -127,22 +128,32 @@
     for (let y = 0; y < MH; y++) { const p = y / m - 0.4, j = Math.floor(p), t = p - j, r = [-1, 0, 1, 2].map(k => clamp(j + k, 0, NY - 1) * MW); for (let x = 0; x < MW; x++) out[y * MW + x] = soft(t, row[r[0] + x], row[r[1] + x], row[r[2] + x], row[r[3] + x]); } return out;
   }
   function paint() {
-    const d = img.data, v = VIEWS[ui.view], flip = n => (MH - 1 - (n / MW | 0)) * MW + n % MW, N = MW * MH;
-    if (!o) for (let n = 0; n < N; n++) { const q = flip(n) * 4; d[q] = base[n * 3]; d[q + 1] = base[n * 3 + 1]; d[q + 2] = base[n * 3 + 2]; d[q + 3] = 255; }
-    else if (!v.stops) {
-      const lo = spread('low'), hi = spread('high'), sn = spread('snow');
-      const day = daylight(); for (let n = 0; n < N; n++) {
-        const q = flip(n) * 4, z = noise[n], a = clamp((lo[n] + z * 0.55 * (lo[n] > 0.02) - 0.18) / 0.62, 0, 1), b = clamp((hi[n] + z * 0.8 * (hi[n] > 0.02) - 0.25) / 0.9, 0, 1) * 0.85, snow = landBits[n >> 3] >> (n & 7) & 1 ? clamp((sn[n] + z * 12 - 4) / 25, 0, 0.9) : 0;
-        const lump = clamp(0.93 + z * 0.55, 0.62, 1.1), dawn = 1 - day; for (let k = 0; k < 3; k++) { let c = mix(base[n * 3 + k], 244, snow); c = mix(c, [212, 218, 224][k] * lump, a * 0.92); c = mix(c, Math.min(255, [244, 247, 250][k] * (0.35 + 0.65 * lump)), b); d[q + k] = c * mix([0.44, 0.5, 0.62][k], 1, 1 - dawn); } d[q + 3] = 255;
+    const d = img.data, v = VIEWS[ui.view], flip = n => (MH - 1 - (n / MW | 0)) * MW + n % MW, N = MW * MH, sky = ui.view === 'sky', isLand = n => landBits[n >> 3] >> (n & 7) & 1;
+    if (!o) { for (let n = 0; n < N; n++) { const q = flip(n) * 4; d[q] = base[n * 3]; d[q + 1] = base[n * 3 + 1]; d[q + 2] = base[n * 3 + 2]; d[q + 3] = 255; } pic.getContext('2d').putImageData(img, 0, 0); return; }
+    const clouds = ui.over.clouds, lo = clouds && spread('low'), hi = clouds && spread('high'), sn = sky && spread('snow'), day = sky ? daylight() : 1, dim = [0.44, 0.5, 0.62].map(a => mix(a, 1, day)), rain = ui.over.rain && spread('rate'), radar = OVERS.rain.band;
+    let f = null; if (v.wind) { const a = spread('u'), b = spread('v'); f = up.speed ||= new Float32Array(N); for (let n = 0; n < N; n++) f[n] = Math.hypot(a[n], b[n]); } else if (v.f) f = spread(v.f);
+    const c = [0, 0, 0];
+    for (let n = 0; n < N; n++) {
+      const q = flip(n) * 4, ld = isLand(n), i = n * 3, z = noise[n];
+      if (sky) { const snow = ld ? clamp((sn[n] + z * 12 - 4) / 25, 0, 0.9) : 0; for (let k = 0; k < 3; k++) c[k] = mix(base[i + k], 244, snow); }
+      else {
+        const lum = (base[i] + base[i + 1] + base[i + 2]) / 3, gray = ld ? 205 + (lum - 140) * 0.45 : 168, code = f ? v.band.code(f[n]) : -1; c[0] = gray; c[1] = gray + (ld ? 0 : 6); c[2] = gray + (ld ? -6 : 14);
+        if (code >= (v.from || 0)) { const t = v.band.rgb[code], sh = ld ? clamp(0.84 + lum / 900, 0.9, 1.06) : 1; for (let k = 0; k < 3; k++) c[k] = t[k] * sh; }
       }
-    } else {
-      let f; if (v.wind) { const a = spread('u'), b = spread('v'); f = up.speed ||= new Float32Array(N); for (let n = 0; n < N; n++) f[n] = Math.hypot(a[n], b[n]); } else f = spread(v.f); const t = LUT[ui.view], line = v.line;
-      for (let n = 0; n < N; n++) {
-        const q = flip(n) * 4; let x = clamp((f[n] - v.lo) / (v.hi - v.lo), 0, 1); if (v.curve) x = x ** v.curve; const i = (x * 255 | 0) * 4, lum = (base[n * 3] + base[n * 3 + 1] + base[n * 3 + 2]) / 3, ld = landBits[n >> 3] >> (n & 7) & 1, al = v.clear ? t[i + 3] / 255 * 0.92 : 0.86; const edge = n % MW && n >= MW && ((landBits[n - 1 >> 3] >> (n - 1 & 7) & 1) !== ld || (landBits[n - MW >> 3] >> (n - MW & 7) & 1) !== ld), iso = line && n % MW && n >= MW && (Math.floor(f[n] / line) !== Math.floor(f[n - 1] / line) || Math.floor(f[n] / line) !== Math.floor(f[n - MW] / line));
-        const gray = v.clear ? (ld ? 150 + (lum - 140) * 0.7 : 196) : (ld ? lum : 150); for (let k = 0; k < 3; k++) { let c = mix(gray, t[i + k], al); if (!v.clear && ld) c *= clamp(0.72 + lum / 480, 0.8, 1.12); if (edge) c *= 0.55; if (iso) c *= 0.6; d[q + k] = c; } d[q + 3] = 255;
-      }
+      if (clouds) { const a = clamp((lo[n] + z * 0.55 * (lo[n] > 0.02) - 0.18) / 0.62, 0, 1) * 0.92, b = clamp((hi[n] + z * 0.8 * (hi[n] > 0.02) - 0.25) / 0.9, 0, 1) * 0.85, lump = clamp(0.93 + z * 0.55, 0.62, 1.1), less = f ? 0.55 : 1; for (let k = 0; k < 3; k++) c[k] = mix(mix(c[k], (212 + k * 6) * lump, a * less), Math.min(255, (244 + k * 3) * (0.35 + 0.65 * lump)), b * less); }
+      if (sky) for (let k = 0; k < 3; k++) c[k] *= dim[k];
+      if (rain) { const e = radar.code(rain[n]); if (e >= 0) { const t = f && n % MW && n >= MW && (rain[n - 1] < radar.at[0] || rain[n - MW] < radar.at[0]) ? [255, 255, 255] : radar.rgb[e]; for (let k = 0; k < 3; k++) c[k] = mix(c[k], t[k], e ? 0.85 : 0.6); } }
+      if (n % MW && n >= MW && (!sky || rain || clouds) && (isLand(n - 1) !== ld || isLand(n - MW) !== ld)) for (let k = 0; k < 3; k++) c[k] *= 0.45;
+      d[q] = c[0]; d[q + 1] = c[1]; d[q + 2] = c[2]; d[q + 3] = 255;
     }
     pic.getContext('2d').putImageData(img, 0, 0);
+  }
+  // Pressure corrected to sea level is rough over mountains, so it is smoothed before lines are drawn
+  let bars = null, centers = [], smooth = null, soft = null; function isobars() {
+    const { NX, NY } = R, n = NX * NY; if (!smooth) { smooth = new Float32Array(n); soft = new Float32Array(n); } smooth.set(o.slp);
+    for (let t = 0; t < 8; t++) { for (let c = 0; c < n; c++) { const i = c % NX, j = c / NX | 0, e = i < NX - 1 ? 1 : 0, w = i ? 1 : 0, u = j < NY - 1 ? NX : 0, d = j ? NX : 0; soft[c] = (smooth[c] * 2 + smooth[c + e] + smooth[c - w] + smooth[c + u] + smooth[c - d]) / 6; } [smooth, soft] = [soft, smooth]; }
+    bars = UI.contours(smooth, NX, NY, 2); centers = []; const w = 12;
+    for (let j = w; j < NY - w; j++) for (let i = w; i < NX - w; i++) { const c = j * NX + i, v = smooth[c]; if (zCell[c] > 900) continue; let hi = true, low = true, sum = 0, m = 0; for (let b = -w; b <= w && (hi || low); b++) for (let a = -w; a <= w; a++) { if (!a && !b) continue; const q = smooth[c + b * NX + a]; if (q >= v) hi = false; if (q <= v) low = false; sum += q; m++; } if (hi && v - sum / m > 0.8) centers.push([i + 0.5, j + 0.5, 'H']); if (low && sum / m - v > 0.8) centers.push([i + 0.5, j + 0.5, 'L']); }
   }
   function daylight() { const t = new Date(o.now), doy = (o.now - Date.UTC(t.getUTCFullYear(), 0, 1)) / 864e5, de = 0.40928 * Math.sin(2 * Math.PI * (doy - 80.5) / 365), la = (R.south + R.NY * R.dlat / 2) * Math.PI / 180, lo = (R.west + R.NX * R.dlon / 2) * Math.PI / 180, mu = Math.sin(la) * Math.sin(de) + Math.cos(la) * Math.cos(de) * Math.cos(((doy % 1) * 24 - 12) / 12 * Math.PI + lo); return clamp((mu + 0.1) / 0.3, 0, 1) * (dials.sun > 5 ? 1 : 0.2); }
 
@@ -155,20 +166,23 @@
   // Wind drawn as drifting streaks
   const bits = Array.from({ length: 650 }, () => ({ n: 0, age: 0, tail: [] }));
   function streaks(b, dt) {
-    if (ui.view === 'rate' || ui.view === 'total' || !o) return; const { NX, NY } = R; g.lineWidth = 1.3; g.lineCap = 'round'; const paths = [new Path2D(), new Path2D(), new Path2D()];
+    if (!ui.over.wind || !o) return; const { NX, NY } = R; g.lineWidth = 1.3; g.lineCap = 'round'; const paths = [new Path2D(), new Path2D(), new Path2D()];
     for (const p of bits) {
       if (p.age <= 0) { p.x = Math.random() * NX; p.y = Math.random() * NY; p.age = 1 + Math.random() * 2.5; p.tail = []; } p.age -= Math.max(dt, 0.001); const c = clamp(p.y | 0, 0, NY - 1) * NX + clamp(p.x | 0, 0, NX - 1), k = dt * 0.8;
       p.x += o.u[c] * k; p.y += o.v[c] * k; if (p.x < 0 || p.y < 0 || p.x >= NX || p.y >= NY) { p.age = 0; continue; } if (dt) { p.tail.push(p.x, p.y); if (p.tail.length > 26) p.tail.splice(0, 2); }
       const t = p.tail; if (t.length < 6) continue; for (let s = 0; s < 3; s++) { const a = Math.floor(t.length / 2 * s / 3), e = Math.floor(t.length / 2 * (s + 1) / 3); for (let q = a; q <= Math.min(e, t.length / 2 - 1); q++) { const X = b.x + t[q * 2] / NX * b.w, Y = b.y + (1 - t[q * 2 + 1] / NY) * b.h; if (q === a) paths[s].moveTo(X, Y); else paths[s].lineTo(X, Y); } }
     }
-    const dark = ui.view === 'slp' || ui.view === 'temp' || ui.view === 'rh'; paths.forEach((p, s) => { g.strokeStyle = dark ? `rgba(20,32,40,${0.14 + s * 0.17})` : `rgba(255,255,255,${0.12 + s * 0.2})`; g.stroke(p); });
+    const dark = ui.view !== 'sky'; paths.forEach((p, s) => { g.strokeStyle = dark ? `rgba(20,32,40,${0.14 + s * 0.17})` : `rgba(255,255,255,${0.12 + s * 0.2})`; g.stroke(p); });
   }
   let boxes = [], boxed = 0; // panels lying on the map, so names are not drawn beneath them
-  function blocked() { const t = performance.now(); if (t - boxed > 700) { boxed = t; const a = cv.getBoundingClientRect(); boxes = ['clock', 'scale', 'zoom', 'peek'].map(k => $(k).getBoundingClientRect()).filter(q => q.width).map(q => [q.left - a.left, (q.top + q.bottom) / 2 - a.top, q.width - 8, q.height / 2 + 10]); } return boxes.slice(); }
+  function blocked() { const t = performance.now(); if (t - boxed > 700) { boxed = t; const a = cv.getBoundingClientRect(); boxes = [$('clock'), $('zoom'), $('peek'), ...$('keys').children, ...$('menu').parentNode.children].map(k => k.getBoundingClientRect()).filter(q => q.width).map(q => [q.left - a.left, (q.top + q.bottom) / 2 - a.top, q.width - 8, q.height / 2 + 10]); } return boxes.slice(); }
   function draw(dt) {
-    if (!R || !W) return; if (fresh) { paint(); fresh = false; } const b = box(); g.clearRect(0, 0, W, H); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(pic, b.x, b.y, b.w, b.h); if (!still) streaks(b, ui.rate && o && !o.ended ? dt : 0);
-    const v = VIEWS[ui.view], metric = shown(); if (metric) for (const s of stations) { const r = result(s, metric); if (!r) continue; const [x, y] = toScreen(s, b); if (x < -9 || y < -9 || x > W + 9 || y > H + 9) continue; let q = clamp((r[1] - v.lo) / (v.hi - v.lo), 0, 1); if (v.curve) q = q ** v.curve; const c = v.clear && r[1] < 0.5 ? [225, 218, 196] : ramp(v.stops, q); g.beginPath(); g.arc(x, y, s === picked ? 8 : 5, 0, 7); g.fillStyle = `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`; g.fill(); g.lineWidth = 1.6; g.strokeStyle = '#17232b'; g.stroke(); }
-    g.font = '600 14px Barlow,sans-serif'; g.textBaseline = 'middle'; g.lineJoin = 'round'; const used = blocked(); for (const [n, lat, lon] of R.places) { const [x, y] = toScreen({ lat, lon }, b), w = g.measureText(n).width; if (x < 4 || y < 10 || x + w > W - 4 || y > H - 8 || used.some(u => Math.abs(u[1] - y) < (u[3] || 19) && x < u[0] + u[2] + 16 && x + w + 16 > u[0])) continue; used.push([x, y, w]); const at = toScreen(spot, b), off = Math.hypot(at[0] - x, at[1] - y) < 14 ? 17 : 7; g.fillStyle = '#17232b'; g.beginPath(); g.arc(x, y, 2.6, 0, 7); g.fill(); g.lineWidth = 3.5; g.strokeStyle = 'rgba(255,253,243,.86)'; g.strokeText(n, x + off, y); g.fillText(n, x + off, y); }
+    if (!R || !W) return; if (fresh) { paint(); if (o && ui.over.press) isobars(); fresh = false; } const b = box(); g.clearRect(0, 0, W, H); g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(pic, b.x, b.y, b.w, b.h); if (!still) streaks(b, ui.rate && o && !o.ended ? dt : 0);
+    const over = o && ui.over.press && bars, put = (x, y) => [b.x + x / R.NX * b.w, b.y + (1 - y / R.NY) * b.h], lids = blocked();
+    if (over) UI.drawLines(g, bars, put, { ...UI.ISOBARS, W, H, avoid: lids.map(q => [q[0] - 8, q[1] - q[3], q[0] + q[2] + 8, q[1] + q[3]]) });
+    const v = VIEWS[ui.view], metric = shown(); if (metric) for (const s of stations) { const r = result(s, metric); if (!r) continue; const [x, y] = toScreen(s, b); if (x < -9 || y < -9 || x > W + 9 || y > H + 9) continue; const e = v.band.code(r[1]), c = e < (v.from || 0) ? [225, 218, 196] : v.band.rgb[e]; g.beginPath(); g.arc(x, y, s === picked ? 8 : 5, 0, 7); g.fillStyle = `rgb(${c[0] | 0},${c[1] | 0},${c[2] | 0})`; g.fill(); g.lineWidth = 1.6; g.strokeStyle = '#17232b'; g.stroke(); }
+    g.font = '600 14px Barlow,sans-serif'; g.textBaseline = 'middle'; g.lineJoin = 'round'; const used = lids; for (const [n, lat, lon] of R.places) { const [x, y] = toScreen({ lat, lon }, b), w = g.measureText(n).width; if (x < 4 || y < 10 || x + w > W - 4 || y > H - 8 || used.some(u => Math.abs(u[1] - y) < (u[3] || 19) && x < u[0] + u[2] + 16 && x + w + 16 > u[0])) continue; used.push([x, y, w]); const at = toScreen(spot, b), off = Math.hypot(at[0] - x, at[1] - y) < 14 ? 17 : 7; g.fillStyle = '#17232b'; g.beginPath(); g.arc(x, y, 2.6, 0, 7); g.fill(); g.lineWidth = 3.5; g.strokeStyle = 'rgba(255,253,243,.86)'; g.strokeText(n, x + off, y); g.fillText(n, x + off, y); }
+    if (over) for (const [x, y, t] of centers) UI.letter(g, t, ...put(x, y));
     { const [x, y] = toScreen(spot, b); g.strokeStyle = '#17232b'; g.lineWidth = 6; g.beginPath(); g.arc(x, y, 11, 0, 7); g.stroke(); g.strokeStyle = '#ffd21f'; g.lineWidth = 3; g.stroke(); }
   }
 
@@ -241,7 +255,7 @@
   cv.addEventListener('pointerdown', e => { touch.set(e.pointerId, pos(e)); moved = touch.size > 1 ? 99 : 0; pinch = 0; try { cv.setPointerCapture(e.pointerId); } catch { } });
   cv.addEventListener('pointermove', e => { const was = touch.get(e.pointerId); if (!was || !R) return; const p = pos(e), dx = p[0] - was[0], dy = p[1] - was[1]; touch.set(e.pointerId, p); moved += Math.abs(dx) + Math.abs(dy); if (touch.size > 1) { const [a, b] = [...touch.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]); if (pinch) doZoom(d / pinch, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2); pinch = d; pan(dx / 2, dy / 2); } else if (moved > 6) pan(dx, dy); });
   const lift = e => { const p = touch.get(e.pointerId); touch.delete(e.pointerId); if (p && R && moved < 7 && e.type === 'pointerup') choose(toMap(p[0], p[1], box()), true); }; cv.addEventListener('pointerup', lift); cv.addEventListener('pointercancel', lift);
-  cv.addEventListener('wheel', e => { if (!e.ctrlKey && document.activeElement !== cv && document.documentElement.scrollHeight > innerHeight + 1) return; e.preventDefault(); doZoom(Math.exp(-e.deltaY * 0.0015), ...pos(e)); }, { passive: false });
+  cv.addEventListener('wheel', e => { e.preventDefault(); doZoom(Math.exp(-e.deltaY * 0.0015), ...pos(e)); }, { passive: false });
   cv.addEventListener('keydown', e => { if (!R) return; const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[e.key]; if (d) choose({ lon: clamp(spot.lon + d[0] * R.dlon, R.west + 0.01, R.west + R.NX * R.dlon - 0.01), lat: clamp(spot.lat + d[1] * R.dlat, R.south + 0.01, R.south + R.NY * R.dlat - 0.01) }); else if (e.key === '+' || e.key === '=') doZoom(1.3); else if (e.key === '-') doZoom(1 / 1.3); else if (e.key === ' ') ui.pause(); else return; e.preventDefault(); });
   $('in').addEventListener('click', () => doZoom(1.35)); $('out').addEventListener('click', () => doZoom(1 / 1.35));
 
