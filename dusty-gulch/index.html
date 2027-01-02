@@ -1,0 +1,1247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dusty Gulch</title>
+<style>
+  :root { color-scheme: dark; --ink: #2b2118; --paper: #efe3c8; --line: #3a3f47; --panel: #1b1e24; --gold: #e0b25a; --red: #e0665a; --green: #6ac16a; --dim: #8b96a4; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: #14161a; color: #d8dee6; font: 14px/1.4 -apple-system, "Segoe UI", Arial, sans-serif; padding: 10px; }
+  button, select { font: inherit; color: inherit; touch-action: manipulation; }
+  button { cursor: pointer; }
+  button:focus-visible, select:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+  .btn, select { background: #262a31; border: 1px solid var(--line); padding: 7px 12px; border-radius: 4px; }
+  .btn:hover { background: #31363e; }
+  .btn.main { background: #7a4f1d; border-color: #b07c36; color: #fff; }
+  header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; max-width: 1240px; margin: 0 auto 10px; }
+  h1 { font-size: 18px; margin: 0 auto 0 0; color: var(--gold); letter-spacing: .03em; }
+  #layout { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 10px; max-width: 1240px; margin: 0 auto; }
+
+  /* Table: opponents run clockwise from the left of the human seat. */
+  #table { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 8px; align-items: start; }
+  .seat { background: var(--panel); border: 2px solid var(--line); border-radius: 6px; padding: 7px; text-align: left; min-width: 0; width: 100%; display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start; }
+  .seat.turn { border-color: var(--gold); }
+  .seat.target { border-color: var(--red); background: #33211f; }
+  .seat.out { opacity: .5; }
+  .seat.hit { animation: hit .5s; }
+  @keyframes hit { 0%, 60% { background: #6b2b25; } }
+  .who { display: flex; justify-content: space-between; gap: 6px; align-items: baseline; }
+  .who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .role { font-size: 11px; padding: 0 5px; border-radius: 3px; background: #31363e; white-space: nowrap; }
+  .role.sheriff { background: var(--gold); color: #201500; } .role.deputy { background: #3f6e9a; color: #fff; }
+  .role.outlaw { background: #a63c32; color: #fff; } .role.renegade { background: #7a5aa6; color: #fff; }
+  .hp { color: var(--red); letter-spacing: 1px; } .hp i { color: #4b515b; font-style: normal; }
+  .facts { display: flex; flex-wrap: wrap; gap: 0 10px; font-size: 12px; color: #b4bdc8; }
+  .gear { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 4px; }
+  .chip { font-size: 11px; background: #2c4358; border-radius: 3px; padding: 1px 5px; color: #e4edf5; }
+  .chip.bad { background: #6b2b25; }
+  .n3 .s1 { grid-column: 1 / 5; } .n3 .s2 { grid-column: 5 / 9; } .n3 .s3 { grid-column: 9 / 13; }
+  .n3 #middle { grid-column: 3 / 11; }
+  .n4 .s1 { grid-area: 2 / 1 / 3 / 4; } .n4 .s2 { grid-area: 1 / 3 / 2 / 7; } .n4 .s3 { grid-area: 1 / 7 / 2 / 11; } .n4 .s4 { grid-area: 2 / 10 / 3 / 13; }
+  .n5 .s1 { grid-area: 2 / 1 / 3 / 4; } .n5 .s2 { grid-area: 1 / 1 / 2 / 5; } .n5 .s3 { grid-area: 1 / 5 / 2 / 9; } .n5 .s4 { grid-area: 1 / 9 / 2 / 13; } .n5 .s5 { grid-area: 2 / 10 / 3 / 13; }
+  .n6 .s1 { grid-area: 2 / 1 / 3 / 4; } .n6 .s2 { grid-area: 1 / 1 / 2 / 4; } .n6 .s3 { grid-area: 1 / 4 / 2 / 7; } .n6 .s4 { grid-area: 1 / 7 / 2 / 10; } .n6 .s5 { grid-area: 1 / 10 / 2 / 13; } .n6 .s6 { grid-area: 2 / 10 / 3 / 13; }
+  .n4 #middle, .n5 #middle, .n6 #middle { grid-area: 2 / 4 / 3 / 10; }
+  #middle { background: #20261f; border: 1px solid #39443a; border-radius: 6px; padding: 8px; min-height: 142px; display: flex; gap: 10px; }
+  .piles { display: flex; gap: 6px; }
+  .pile { text-align: center; font-size: 11px; color: var(--dim); }
+  .back { width: 56px; height: 78px; border-radius: 5px; border: 2px solid #6d4a23; background: repeating-linear-gradient(45deg, #4b3016 0 5px, #5c3c1c 5px 10px); }
+  #recent { flex: 1; min-width: 0; font-size: 13px; }
+  #recent p { margin: 0 0 2px; } #recent p:last-child { font-weight: 600; }
+
+  /* Human area */
+  #mine { margin-top: 8px; }
+  #mine .seat { cursor: default; }
+  #prompt { margin: 8px 0; padding: 8px 10px; background: #262a31; border-left: 4px solid var(--line); border-radius: 4px; min-height: 58px; display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+  #prompt.live { border-color: var(--gold); }
+  #prompt .say { flex: 1 1 260px; }
+  #prompt small { display: block; color: #b4bdc8; font-size: 12.5px; }
+  #hand, .row { display: flex; flex-wrap: wrap; gap: 6px; }
+  #hand { min-height: 118px; }
+  .card { width: 82px; height: 116px; background: var(--paper); color: var(--ink); border: 3px solid #a5793c; border-radius: 6px; padding: 4px; display: flex; flex-direction: column; align-items: center; justify-content: space-between; text-align: center; }
+  .card.gearcard { border-color: #41719b; }
+  .card .nm { font-size: 11.5px; font-weight: 700; line-height: 1.1; min-height: 26px; display: flex; align-items: center; }
+  .card svg { width: 40px; height: 40px; }
+  .card .pip { align-self: flex-start; font-size: 13px; font-weight: 700; } .card .pip.red { color: #b3261e; }
+  .card.small { width: 56px; height: 78px; padding: 2px; border-width: 2px; } .card.small .nm { font-size: 9px; min-height: 20px; } .card.small svg { width: 24px; height: 24px; } .card.small .pip { font-size: 11px; }
+  .card.no { filter: brightness(.55) saturate(.6); }
+  .card.sel { transform: translateY(-5px); box-shadow: 0 0 0 3px var(--gold); }
+  .card.fresh { animation: fresh .7s; }
+  @keyframes fresh { from { transform: translateY(-14px); opacity: .2; } }
+
+  #side { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px; display: flex; flex-direction: column; min-height: 0; }
+  h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--dim); margin: 0 0 6px; }
+  #log { overflow-y: auto; height: 560px; font-size: 12.5px; }
+  #log p { margin: 0 0 3px; }
+  .l-turn { color: var(--gold); border-top: 1px solid var(--line); padding-top: 4px; margin-top: 5px !important; font-weight: 600; }
+  .l-bad { color: #f0897e; } .l-good { color: #86d086; } .l-dim { color: var(--dim); } .l-death { color: #fff; background: #6b2b25; padding: 1px 5px; }
+
+  dialog { background: var(--panel); color: inherit; border: 1px solid #555; border-radius: 8px; max-width: 620px; width: calc(100% - 24px); max-height: 88vh; overflow-y: auto; padding: 18px; }
+  dialog::backdrop { background: rgba(0, 0, 0, .65); }
+  dialog h3 { margin: 0 0 10px; color: var(--gold); font-size: 18px; } dialog h4 { margin: 14px 0 4px; }
+  dialog label { display: flex; justify-content: space-between; align-items: center; margin: 8px 0; }
+  dialog dl { margin: 0; } dialog dt { font-weight: 600; margin-top: 6px; } dialog dd { margin: 0; color: #b4bdc8; }
+  dialog table { width: 100%; border-collapse: collapse; margin: 10px 0; } dialog td { padding: 4px 2px; border-top: 1px solid var(--line); }
+  .acts { display: flex; gap: 8px; justify-content: flex-end; margin-top: 14px; }
+
+  @media (max-width: 720px) {
+    body { padding: 6px; }
+    h1 { flex-basis: 100%; }
+    .btn, select { padding: 9px 11px; }
+    #layout { grid-template-columns: minmax(0, 1fr); }
+    #table { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; }
+    #table .seat { grid-area: auto / span 2; height: 100%; padding: 5px; }
+    .n4 .seat { grid-area: auto / span 3 !important; }
+    #table #middle { grid-column: 1 / -1; grid-row: auto; min-height: 98px; }
+    #table .who { display: block; } #table .who b { display: block; font-size: 12px; white-space: normal; line-height: 1.15; }
+    .hp { letter-spacing: 0; }
+    .card { width: 68px; height: 100px; } .card svg { width: 32px; height: 32px; } .card .nm { font-size: 10.5px; }
+    #prompt { position: sticky; top: 0; z-index: 2; }
+    #log { height: 220px; }
+  }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Dusty Gulch</h1>
+  <label>AI speed <select id="speed"><option value="2200">Slow</option><option value="1200">Normal</option><option value="450">Fast</option></select></label>
+  <button class="btn" id="btnRules">Rules</button>
+  <button class="btn" id="btnNew">New game</button>
+</header>
+<div id="layout">
+  <main>
+    <div id="table"></div>
+    <div id="mine"></div>
+    <div id="prompt" aria-live="polite"></div>
+    <div id="hand"></div>
+  </main>
+  <aside id="side"><h2>Log</h2><div id="log"></div></aside>
+</div>
+
+<dialog id="dlgNew">
+  <h3>New game</h3>
+  <label>Players, including you <select id="optPlayers"><option>4</option><option selected>5</option><option>6</option><option>7</option></select></label>
+  <label>Your role <select id="optRole"></select></label>
+  <p id="roleNote"></p>
+  <div class="acts"><button class="btn" id="btnBack">Cancel</button><button class="btn main" id="btnStart">Deal</button></div>
+</dialog>
+<dialog id="dlgRules"><div id="rulesBody"></div><div class="acts"><button class="btn main" id="btnCloseRules">Close</button></div></dialog>
+<dialog id="dlgEnd"><div id="endBody"></div><div class="acts"><button class="btn" id="btnLook">View table</button><button class="btn main" id="btnAgain">New game</button></div></dialog>
+
+<script id="engine">
+(function () {
+  "use strict";
+
+  /* ---------- Static data ---------- */
+
+  // kind: how the card is used. "gear" stays on the table.
+  const TYPES = {
+    shot:      { name: "Shoot",         kind: "play", text: "Hit one player within your weapon's range for 1 damage unless they duck. One per turn." },
+    dodge:     { name: "Duck",          kind: "react", text: "Cancels a shot aimed at you. Only playable as a response." },
+    tonic:     { name: "Tonic",         kind: "play", text: "Recover 1 health. Also saves you from a fatal hit. Useless once only two players remain." },
+    steal:     { name: "Pickpocket",    kind: "play", text: "Take one card from a player at distance 1: random from hand, or any card on their table." },
+    wreck:     { name: "Sabotage",      kind: "play", text: "Make any player lose one card: random from hand, or any card on their table." },
+    duel:      { name: "Standoff",      kind: "play", text: "Challenge anyone. Starting with them, you alternate discarding Shoot cards. First to stop takes 1 damage." },
+    wagon:     { name: "Supply Wagon",  kind: "play", text: "Draw 2 cards." },
+    train:     { name: "Payroll Train", kind: "play", text: "Draw 3 cards." },
+    crossfire: { name: "Crossfire",     kind: "play", text: "Every other player must duck or take 1 damage. Ignores range." },
+    stampede:  { name: "Stampede",      kind: "play", text: "Every other player must discard a Shoot card or take 1 damage." },
+    post:      { name: "Trading Post",  kind: "play", text: "Turn up one card per living player. Starting with you, each takes one." },
+    doctor:    { name: "Town Doctor",   kind: "play", text: "Every living player recovers 1 health." },
+    lockup:    { name: "Lockup",        kind: "gear", text: "Put on any player except the sheriff. On their turn they flip a card: a heart frees them, anything else skips the turn." },
+    keg:       { name: "Powder Keg",    kind: "gear", text: "Put in front of you. On your turn flip a card: 2 to 9 of spades blows it up for 3 damage, otherwise it moves to the next player." },
+    bale:      { name: "Hay Bale",      kind: "gear", text: "When shot at, flip a card. A heart counts as a Duck." },
+    scope:     { name: "Spyglass",      kind: "gear", text: "You see everyone else as 1 closer." },
+    horse:     { name: "Fast Horse",    kind: "gear", text: "Everyone else sees you as 1 farther away." },
+    pepper:    { name: "Pepperbox",     kind: "gear", range: 1, text: "Weapon, range 1. Play any number of Shoot cards per turn." },
+    longpistol:{ name: "Long Pistol",   kind: "gear", range: 2, text: "Weapon, range 2." },
+    carbine:   { name: "Carbine",       kind: "gear", range: 3, text: "Weapon, range 3." },
+    repeater:  { name: "Repeater",      kind: "gear", range: 4, text: "Weapon, range 4." },
+    buffalo:   { name: "Buffalo Rifle", kind: "gear", range: 5, text: "Weapon, range 5." }
+  };
+
+  const CHARS = {
+    tough:      { name: "Ironhide Abel",     hp: 4, text: "Draws a card for each point of damage survived." },
+    redDraw:    { name: "Crimson Tate",      hp: 4, text: "Shows the second card drawn each turn. If it is red, draws one more." },
+    swap:       { name: "Two-Way Tess",      hp: 4, text: "Can use Shoot cards as Duck and Duck cards as Shoot." },
+    revenge:    { name: "Grudge Morales",    hp: 3, text: "Takes a random hand card from whoever deals damage, per point." },
+    pickhand:   { name: "Light-Finger Lou",  hp: 4, text: "May take the first card of the draw phase from another player's hand." },
+    hay:        { name: "Haystack Hattie",   hp: 4, text: "Always counts as having a Hay Bale. A real one gives a second flip." },
+    choose3:    { name: "Prospector Quill",  hp: 4, text: "Looks at the top three cards in the draw phase, keeps two, returns one." },
+    lucky:      { name: "Clover McGee",      hp: 4, text: "Flips two cards instead of one for every check and picks the result." },
+    far:        { name: "Ghost Riley",       hp: 3, text: "Everyone sees Ghost Riley as 1 farther away." },
+    scavenge:   { name: "Ragpicker Ines",    hp: 4, text: "May take the first card of the draw phase from the top of the discard pile." },
+    eagle:      { name: "Hawkeye Marsh",     hp: 4, text: "Sees everyone else as 1 closer." },
+    medic:      { name: "Doc Pemberly",      hp: 4, text: "May discard two cards to recover 1 health, on their own turn or when about to die." },
+    heavy:      { name: "Boomer Stagg",      hp: 4, text: "Shots played by Boomer Stagg take two Ducks to cancel." },
+    empty:      { name: "Last-Card Nell",    hp: 4, text: "Draws a card whenever their hand is empty." },
+    undertaker: { name: "Undertaker Voss",   hp: 4, text: "Takes all cards of every player who is eliminated." },
+    rapid:      { name: "Quickdraw Finch",   hp: 4, text: "May play any number of Shoot cards per turn." }
+  };
+
+  const ROLES = {
+    sheriff:  { name: "Sheriff",  goal: "Eliminate every outlaw and the renegade." },
+    deputy:   { name: "Deputy",   goal: "Protect the sheriff. You win when the sheriff wins, even if you are out." },
+    outlaw:   { name: "Outlaw",   goal: "Get the sheriff eliminated. You win with the other outlaws, even if you are out." },
+    renegade: { name: "Renegade", goal: "Be the last one standing. The sheriff must fall last." }
+  };
+  const ROLE_SETS = {
+    4: ["sheriff", "renegade", "outlaw", "outlaw"],
+    5: ["sheriff", "renegade", "outlaw", "outlaw", "deputy"],
+    6: ["sheriff", "renegade", "outlaw", "outlaw", "outlaw", "deputy"],
+    7: ["sheriff", "renegade", "outlaw", "outlaw", "outlaw", "deputy", "deputy"]
+  };
+
+  // rank: 2..14 (11 J, 12 Q, 13 K, 14 A)
+  const CARDS = [];
+  function add(type, suit, ranks) {
+    for (const rank of ranks) CARDS.push({ id: CARDS.length, type, suit, rank });
+  }
+  const span = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+  add("shot", "S", [14]); add("shot", "C", span(2, 9)); add("shot", "H", [12, 13, 14]); add("shot", "D", span(2, 14));
+  add("dodge", "C", span(10, 14)); add("dodge", "S", span(2, 8));
+  add("tonic", "H", span(6, 11));
+  add("steal", "H", [11, 12, 14]); add("steal", "D", [8]);
+  add("wreck", "H", [13]); add("wreck", "D", [9, 10, 11]);
+  add("duel", "D", [12]); add("duel", "S", [11]); add("duel", "C", [8]);
+  add("wagon", "S", [9, 9]); add("train", "H", [3]);
+  add("crossfire", "H", [10]); add("stampede", "D", [13, 14]);
+  add("post", "C", [9]); add("post", "S", [12]); add("doctor", "H", [5]);
+  add("lockup", "S", [10, 11]); add("lockup", "H", [4]); add("keg", "H", [2]);
+  add("bale", "S", [12, 13]); add("scope", "S", [14]); add("horse", "H", [8, 9]);
+  add("pepper", "S", [10]); add("pepper", "C", [10]);
+  add("longpistol", "C", [11, 12]); add("longpistol", "S", [13]);
+  add("carbine", "C", [13]); add("repeater", "C", [14]); add("buffalo", "S", [8]);
+
+  const SUITS = { S: "♠", C: "♣", H: "♥", D: "♦" };
+  const rankName = (r) => ({ 11: "J", 12: "Q", 13: "K", 14: "A" })[r] || String(r);
+  const pip = (c) => rankName(c.rank) + SUITS[c.suit];
+  const cardName = (c) => TYPES[c.type].name;
+  const isHeart = (c) => !!c && c.suit === "H";
+  const isBlast = (c) => !!c && c.suit === "S" && c.rank <= 9;
+
+  /* ---------- Seeded random ---------- */
+
+  function rand(s) { // s: object holding .rng
+    s.rng = (s.rng + 0x6D2B79F5) | 0;
+    let t = Math.imul(s.rng ^ (s.rng >>> 15), 1 | s.rng);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  }
+  const randInt = (s, n) => Math.floor(rand(s) * n);
+  function shuffle(s, a) {
+    for (let i = a.length - 1; i > 0; i--) {
+      const j = randInt(s, i + 1);
+      [a[i], a[j]] = [a[j], a[i]];
+    }
+    return a;
+  }
+
+  /* ---------- State ---------- */
+
+  // setup: { players: 4..7, seed: int, role: "random" | role id }. Seat 0 is the human.
+  function createState(setup) {
+    const n = setup.players;
+    const G = {
+      rng: setup.seed | 0, players: [], deck: [], discard: [], turn: 0, turnNo: 0,
+      shots: 0, over: false, winner: null, log: [], flip: null,
+      hostile: Array.from({ length: n }, () => new Array(n).fill(0))
+    };
+    const roles = shuffle(G, ROLE_SETS[n].slice());
+    if (setup.role && setup.role !== "random") {
+      const at = roles.indexOf(setup.role);
+      if (at < 0) throw new Error("Role not in this game: " + setup.role);
+      [roles[0], roles[at]] = [roles[at], roles[0]];
+    }
+    const chars = shuffle(G, Object.keys(CHARS));
+    G.deck = shuffle(G, CARDS.slice());
+    for (let i = 0; i < n; i++) {
+      const hp = CHARS[chars[i]].hp + (roles[i] === "sheriff" ? 1 : 0);
+      G.players.push({
+        id: i, char: chars[i], name: CHARS[chars[i]].name, role: roles[i],
+        revealed: roles[i] === "sheriff", hp, maxHp: hp, alive: true, hand: [], table: []
+      });
+    }
+    for (const p of G.players) draw(G, p, p.maxHp);
+    G.turn = roles.indexOf("sheriff");
+    return G;
+  }
+
+  const living = (G) => G.players.filter((p) => p.alive);
+  function nextAlive(G, id) {
+    const n = G.players.length;
+    for (let k = 1; k <= n; k++) { const p = G.players[(id + k) % n]; if (p.alive) return p; }
+    return null;
+  }
+  // Living players after id, in turn order, not including id.
+  function others(G, id) {
+    const n = G.players.length, out = [];
+    for (let k = 1; k < n; k++) { const p = G.players[(id + k) % n]; if (p.alive) out.push(p); }
+    return out;
+  }
+  const gear = (p, type) => p.table.find((c) => c.type === type);
+  const weapon = (p) => p.table.find((c) => TYPES[c.type].range);
+  const range = (p) => { const w = weapon(p); return w ? TYPES[w.type].range : 1; };
+  const unlimited = (p) => p.char === "rapid" || !!gear(p, "pepper");
+
+  function distance(G, a, b) {
+    const ring = living(G), i = ring.indexOf(a), j = ring.indexOf(b);
+    const gap = Math.abs(i - j);
+    let d = Math.min(gap, ring.length - gap);
+    if (gear(b, "horse")) d++;
+    if (b.char === "far") d++;
+    if (gear(a, "scope")) d--;
+    if (a.char === "eagle") d--;
+    return Math.max(1, d);
+  }
+
+  // priv: { to: [player ids], text } replaces the text for those players only.
+  function log(G, text, cls, priv) { G.log.push({ text, cls: cls || "", priv: priv || null }); }
+
+  function takeTop(G) {
+    if (!G.deck.length) {
+      if (!G.discard.length) return null;
+      G.deck = shuffle(G, G.discard);
+      G.discard = [];
+      log(G, "The discard pile is reshuffled into the deck.", "dim");
+    }
+    return G.deck.pop();
+  }
+  function draw(G, p, n) {
+    let got = 0;
+    for (; got < n; got++) { const c = takeTop(G); if (!c) break; p.hand.push(c); }
+    return got;
+  }
+  function removeCard(list, id) {
+    const i = list.findIndex((c) => c.id === id);
+    if (i < 0) throw new Error("Card not there: " + id);
+    return list.splice(i, 1)[0];
+  }
+  const toDiscard = (G, c) => { G.discard.push(c); };
+  function discardFromHand(G, p, id) { const c = removeCard(p.hand, id); toDiscard(G, c); return c; }
+
+  function countsAs(p, c, want) {
+    if (c.type === want) return true;
+    return p.char === "swap" && (want === "shot" || want === "dodge") && (c.type === "shot" || c.type === "dodge");
+  }
+
+  /* ---------- Rule steps (generators) ----------
+     Each yields { player, type, options, ... } and receives the index of the chosen option. */
+
+  const GAME_OVER = { gameOver: true };
+
+  function* ask(G, p, type, options, extra) {
+    const i = yield Object.assign({ player: p.id, type, options }, extra);
+    return options[i];
+  }
+
+  // Flip a card for a check. Returns the card that counts.
+  function* check(G, p, why) {
+    let c = takeTop(G);
+    if (p.char === "lucky" && c) {
+      const d = takeTop(G);
+      if (d) {
+        toDiscard(G, c); toDiscard(G, d);
+        const pick = yield* ask(G, p, "flip", [{ card: c.id }, { card: d.id }], { why });
+        c = CARDS[pick.card];
+      } else toDiscard(G, c);
+    } else if (c) toDiscard(G, c);
+    G.flip = c ? { card: c.id, by: p.id, why } : null;
+    return c;
+  }
+
+  // Returns true when the attack is cancelled.
+  function* tryDodge(G, p, by, need, why) {
+    const bales = (gear(p, "bale") ? 1 : 0) + (p.char === "hay" ? 1 : 0);
+    for (let i = 0; i < bales && need > 0; i++) {
+      const c = yield* check(G, p, "bale");
+      const ok = isHeart(c);
+      log(G, `${p.name} flips ${c ? pip(c) : "nothing"} for cover: ${ok ? "it holds" : "no luck"}.`, ok ? "good" : "dim");
+      if (ok) need--;
+    }
+    while (need > 0) {
+      const usable = p.hand.filter((c) => countsAs(p, c, "dodge"));
+      if (usable.length < need) return false;
+      const o = yield* ask(G, p, "respond", usable.map((c) => ({ kind: "card", card: c.id })).concat({ kind: "pass" }),
+        { want: "dodge", why, by: by.id, need });
+      if (o.kind === "pass") return false;
+      discardFromHand(G, p, o.card);
+      need--;
+      log(G, `${p.name} ducks.`);
+    }
+    return true;
+  }
+
+  function* giveShot(G, p, by, why) {
+    const usable = p.hand.filter((c) => countsAs(p, c, "shot"));
+    if (!usable.length) return false;
+    const o = yield* ask(G, p, "respond", usable.map((c) => ({ kind: "card", card: c.id })).concat({ kind: "pass" }),
+      { want: "shot", why, by: by.id, need: 1 });
+    if (o.kind === "pass") return false;
+    discardFromHand(G, p, o.card);
+    log(G, `${p.name} fires back.`);
+    return true;
+  }
+
+  function* medicHeal(G, p) {
+    for (let k = 2; k > 0; k--) {
+      const o = yield* ask(G, p, "medicDiscard", p.hand.map((c) => ({ card: c.id })), { left: k });
+      discardFromHand(G, p, o.card);
+    }
+    p.hp++;
+    log(G, `${p.name} discards two cards to recover 1 health.`, "good");
+  }
+
+  function healsAvailable(G, p) {
+    const tonics = living(G).length > 2 ? p.hand.filter((c) => c.type === "tonic").length : 0;
+    return tonics + (p.char === "medic" ? Math.floor((p.hand.length - tonics) / 2) : 0);
+  }
+
+  function* damage(G, p, n, source) {
+    p.hp -= n;
+    log(G, `${p.name} takes ${n} damage.`, "bad");
+    while (p.hp <= 0 && healsAvailable(G, p) >= 1 - p.hp) {
+      const opts = living(G).length > 2
+        ? p.hand.filter((c) => c.type === "tonic").map((c) => ({ kind: "card", card: c.id })) : [];
+      if (p.char === "medic" && p.hand.length >= 2) opts.push({ kind: "medic" });
+      opts.push({ kind: "pass" });
+      const o = yield* ask(G, p, "dying", opts, { needed: 1 - p.hp });
+      if (o.kind === "pass") break;
+      if (o.kind === "medic") yield* medicHeal(G, p);
+      else { discardFromHand(G, p, o.card); p.hp++; log(G, `${p.name} gulps a Tonic.`, "good"); }
+    }
+    if (p.hp <= 0) { die(G, p, source); return; }
+    if (p.char === "tough") {
+      const got = draw(G, p, n);
+      if (got) log(G, `${p.name} shrugs it off and draws ${got}.`);
+    }
+    if (p.char === "revenge" && source && source !== p) {
+      for (let i = 0; i < n && source.hand.length; i++) {
+        const c = source.hand.splice(randInt(G, source.hand.length), 1)[0];
+        p.hand.push(c);
+        log(G, `${p.name} takes a card from ${source.name} in return.`, "",
+          { to: [p.id, source.id], text: `${p.name} takes ${cardName(c)} from ${source.name} in return.` });
+      }
+    }
+  }
+
+  function winnerNow(G) {
+    const alive = living(G);
+    if (!alive.some((p) => p.role === "sheriff"))
+      return alive.length === 1 && alive[0].role === "renegade" ? "renegade" : "outlaw";
+    return alive.some((p) => p.role === "outlaw" || p.role === "renegade") ? null : "sheriff";
+  }
+
+  function die(G, p, source) {
+    p.hp = 0; p.alive = false; p.revealed = true;
+    log(G, `${p.name} is out. Role: ${ROLES[p.role].name}.`, "death");
+    const w = winnerNow(G);
+    if (w) {
+      G.over = true; G.winner = w;
+      log(G, { sheriff: "The law wins.", outlaw: "The outlaws win.", renegade: "The renegade wins." }[w], "death");
+      throw GAME_OVER;
+    }
+    const cards = p.hand.concat(p.table);
+    p.hand = []; p.table = [];
+    const voss = living(G).find((q) => q.char === "undertaker");
+    if (voss) {
+      voss.hand.push(...cards);
+      if (cards.length) log(G, `${voss.name} collects ${cards.length} card${cards.length > 1 ? "s" : ""}.`);
+    } else cards.forEach((c) => toDiscard(G, c));
+    if (source && source.alive && source !== p) {
+      if (p.role === "outlaw") {
+        draw(G, source, 3);
+        log(G, `${source.name} collects the bounty: 3 cards.`, "good");
+      } else if (p.role === "deputy" && source.role === "sheriff") {
+        source.hand.concat(source.table).forEach((c) => toDiscard(G, c));
+        source.hand = []; source.table = [];
+        log(G, `The sheriff shot a deputy and loses every card.`, "bad");
+      }
+    }
+  }
+
+  // Last-Card Nell refills once an action has fully resolved.
+  function settle(G) {
+    for (const p of living(G)) if (p.char === "empty" && !p.hand.length && draw(G, p, 1))
+      log(G, `${p.name} has an empty hand and draws 1.`);
+  }
+
+  /* ---------- Turn ---------- */
+
+  function playOptions(G, p) {
+    const out = [], foes = others(G, p.id), count = foes.length + 1;
+    const pickable = (t) => [
+      ...(t.hand.length ? [{ zone: "hand" }] : []),
+      ...t.table.map((c) => ({ zone: "table", take: c.id }))
+    ];
+    for (const c of p.hand) {
+      const o = (x) => out.push(Object.assign({ kind: "card", card: c.id, as: c.type }, x));
+      if (countsAs(p, c, "shot")) {
+        if (G.shots === 0 || unlimited(p))
+          for (const t of foes) if (distance(G, p, t) <= range(p)) o({ as: "shot", target: t.id });
+        continue;
+      }
+      switch (c.type) {
+        case "dodge": break;
+        case "tonic": if (p.hp < p.maxHp && count > 2) o(); break;
+        case "doctor": if (living(G).some((q) => q.hp < q.maxHp)) o(); break;
+        case "steal":
+          for (const t of foes) if (distance(G, p, t) <= 1) for (const z of pickable(t)) o({ target: t.id, ...z });
+          break;
+        case "wreck": for (const t of foes) for (const z of pickable(t)) o({ target: t.id, ...z }); break;
+        case "duel": for (const t of foes) o({ target: t.id }); break;
+        case "lockup":
+          for (const t of foes) if (t.role !== "sheriff" && !gear(t, "lockup")) o({ target: t.id });
+          break;
+        default: // self-targeted cards and gear; no two identical pieces of gear
+          if (TYPES[c.type].kind !== "gear" || !gear(p, c.type)) o();
+      }
+    }
+    if (p.char === "medic" && p.hp < p.maxHp && p.hand.length >= 2) out.push({ kind: "medic" });
+    out.push({ kind: "end" });
+    return out;
+  }
+
+  const blame = (G, a, b, w) => { G.hostile[a.id][b.id] += w; };
+
+  function* perform(G, p, o) {
+    if (o.kind === "medic") { yield* medicHeal(G, p); return; }
+    const c = removeCard(p.hand, o.card);
+    const t = o.target === undefined ? null : G.players[o.target];
+    const def = TYPES[o.as];
+    if (def.kind === "gear") {
+      if (o.as === "lockup") {
+        t.table.push(c); blame(G, p, t, 1);
+        log(G, `${p.name} throws ${t.name} in the Lockup.`);
+        return;
+      }
+      if (def.range && weapon(p)) toDiscard(G, removeCard(p.table, weapon(p).id));
+      p.table.push(c);
+      log(G, `${p.name} sets up ${def.name}.`);
+      return;
+    }
+    toDiscard(G, c);
+    switch (o.as) {
+      case "shot": {
+        G.shots++; blame(G, p, t, 1);
+        log(G, `${p.name} shoots at ${t.name}.`);
+        if (!(yield* tryDodge(G, t, p, p.char === "heavy" ? 2 : 1, "shot"))) yield* damage(G, t, 1, p);
+        break;
+      }
+      case "tonic": p.hp++; log(G, `${p.name} drinks a Tonic.`, "good"); break;
+      case "doctor":
+        for (const q of living(G)) q.hp = Math.min(q.maxHp, q.hp + 1);
+        log(G, `${p.name} calls the Town Doctor. Everyone recovers 1.`, "good");
+        break;
+      case "wagon": draw(G, p, 2); log(G, `${p.name} unloads a Supply Wagon: 2 cards.`); break;
+      case "train": draw(G, p, 3); log(G, `${p.name} meets the Payroll Train: 3 cards.`); break;
+      case "steal": case "wreck": {
+        const got = o.zone === "hand" ? t.hand.splice(randInt(G, t.hand.length), 1)[0] : removeCard(t.table, o.take);
+        // Clearing someone's Lockup or Powder Keg is a favour, not an attack.
+        if (!(o.zone === "table" && (got.type === "lockup" || got.type === "keg"))) blame(G, p, t, 0.6);
+        if (o.as === "steal") {
+          p.hand.push(got);
+          const open = `${p.name} pickpockets ${cardName(got)} from ${t.name}.`;
+          if (o.zone === "table") log(G, open);
+          else log(G, `${p.name} pickpockets a card from ${t.name}.`, "", { to: [p.id, t.id], text: open });
+        } else {
+          toDiscard(G, got);
+          log(G, `${p.name} sabotages ${t.name}, who loses ${cardName(got)}.`);
+        }
+        break;
+      }
+      case "duel": {
+        blame(G, p, t, 1);
+        log(G, `${p.name} calls ${t.name} out for a Standoff.`);
+        let a = t, b = p;
+        while (yield* giveShot(G, a, b, "duel")) [a, b] = [b, a];
+        yield* damage(G, a, 1, b);
+        break;
+      }
+      case "crossfire":
+        log(G, `${p.name} opens up a Crossfire.`);
+        for (const q of others(G, p.id))
+          if (q.alive && !(yield* tryDodge(G, q, p, 1, "crossfire"))) yield* damage(G, q, 1, p);
+        break;
+      case "stampede":
+        log(G, `${p.name} sets off a Stampede.`);
+        for (const q of others(G, p.id))
+          if (q.alive && !(yield* giveShot(G, q, p, "stampede"))) yield* damage(G, q, 1, p);
+        break;
+      case "post": {
+        const order = [p].concat(others(G, p.id));
+        G.draft = [];
+        for (let i = 0; i < order.length; i++) { const d = takeTop(G); if (d) G.draft.push(d); }
+        log(G, `${p.name} opens the Trading Post: ${G.draft.map(cardName).join(", ")}.`);
+        for (const q of order) {
+          if (!G.draft.length) break;
+          const pick = G.draft.length === 1 ? { card: G.draft[0].id }
+            : yield* ask(G, q, "draft", G.draft.map((d) => ({ card: d.id })));
+          const got = removeCard(G.draft, pick.card);
+          q.hand.push(got);
+          log(G, `${q.name} takes ${cardName(got)}.`, "dim");
+        }
+        G.draft = null;
+        break;
+      }
+      default: throw new Error("Unhandled card: " + o.as);
+    }
+  }
+
+  function* drawPhase(G, p) {
+    if (p.char === "choose3") {
+      G.peek = [];
+      for (let i = 0; i < 3; i++) { const c = takeTop(G); if (c) G.peek.push(c); }
+      if (G.peek.length === 3) {
+        const o = yield* ask(G, p, "putBack", G.peek.map((c) => ({ card: c.id })));
+        G.deck.push(removeCard(G.peek, o.card));
+      }
+      p.hand.push(...G.peek);
+      G.peek = null;
+      log(G, `${p.name} looks at three cards and keeps two.`, "dim");
+      return;
+    }
+    let n = 2;
+    if (p.char === "pickhand") {
+      const marks = others(G, p.id).filter((t) => t.hand.length);
+      if (marks.length) {
+        const o = yield* ask(G, p, "drawFrom", [{ kind: "deck" }].concat(marks.map((t) => ({ kind: "player", target: t.id }))));
+        if (o.kind === "player") {
+          const t = G.players[o.target], c = t.hand.splice(randInt(G, t.hand.length), 1)[0];
+          p.hand.push(c); n--; blame(G, p, t, 0.3);
+          log(G, `${p.name} lifts a card from ${t.name}'s hand.`, "",
+            { to: [p.id, t.id], text: `${p.name} lifts ${cardName(c)} from ${t.name}'s hand.` });
+        }
+      }
+    } else if (p.char === "scavenge" && G.discard.length) {
+      const top = G.discard[G.discard.length - 1];
+      const o = yield* ask(G, p, "drawFrom", [{ kind: "deck" }, { kind: "discard", card: top.id }]);
+      if (o.kind === "discard") {
+        p.hand.push(G.discard.pop()); n--;
+        log(G, `${p.name} picks ${cardName(top)} off the discard pile.`);
+      }
+    }
+    const got = draw(G, p, n);
+    log(G, `${p.name} draws ${got}.`, "dim");
+    if (p.char === "redDraw" && got === 2) {
+      const c = p.hand[p.hand.length - 1], red = c.suit === "H" || c.suit === "D";
+      if (red) draw(G, p, 1);
+      log(G, `${p.name} shows ${cardName(c)} ${pip(c)}${red ? " and draws one more" : ""}.`, "dim");
+    }
+  }
+
+  function* turn(G, p) {
+    G.turn = p.id; G.turnNo++; G.shots = 0;
+    log(G, `${p.name}'s turn`, "turn");
+    const keg = gear(p, "keg");
+    if (keg) {
+      const c = yield* check(G, p, "keg");
+      removeCard(p.table, keg.id);
+      if (isBlast(c)) {
+        toDiscard(G, keg);
+        log(G, `${pip(c)}: the Powder Keg explodes on ${p.name}.`, "bad");
+        yield* damage(G, p, 3, null);
+        settle(G);
+        if (!p.alive) return;
+      } else {
+        const q = nextAlive(G, p.id);
+        q.table.push(keg);
+        log(G, `The Powder Keg fizzles (${c ? pip(c) : "no card"}) and rolls to ${q.name}.`);
+      }
+    }
+    const cell = gear(p, "lockup");
+    if (cell) {
+      toDiscard(G, removeCard(p.table, cell.id));
+      const c = yield* check(G, p, "lockup");
+      if (!isHeart(c)) { log(G, `${p.name} flips ${c ? pip(c) : "nothing"} and stays in the Lockup.`, "bad"); return; }
+      log(G, `${p.name} flips ${pip(c)} and walks free.`, "good");
+    }
+    yield* drawPhase(G, p);
+    settle(G);
+    while (p.alive) {
+      const o = yield* ask(G, p, "play", playOptions(G, p));
+      if (o.kind === "end") break;
+      yield* perform(G, p, o);
+      settle(G);
+    }
+    if (!p.alive) return;
+    while (p.hand.length > p.hp) {
+      const o = yield* ask(G, p, "discard", p.hand.map((c) => ({ card: c.id })), { left: p.hand.length - p.hp });
+      const c = discardFromHand(G, p, o.card);
+      log(G, `${p.name} discards ${cardName(c)}.`, "dim");
+    }
+  }
+
+  function* run(G) {
+    try {
+      let p = G.players[G.turn];
+      for (;;) { yield* turn(G, p); p = nextAlive(G, p.id); }
+    } catch (e) { if (e !== GAME_OVER) throw e; }
+  }
+
+  /* ---------- Game wrapper: pending decision, answers, save and replay ---------- */
+
+  const SAVE_VERSION = 1;
+  class Game {
+    constructor(setup) {
+      this.setup = { players: setup.players, seed: setup.seed | 0, role: setup.role || "random" };
+      this.G = createState(this.setup);
+      this.decisions = [];
+      this.gen = run(this.G);
+      this.pending = null;
+      this.step(undefined);
+    }
+    step(v) { const r = this.gen.next(v); this.pending = r.done ? null : r.value; }
+    answer(i) {
+      if (!this.pending) throw new Error("No decision pending");
+      if (!Number.isInteger(i) || !this.pending.options[i]) throw new Error("Illegal answer: " + i);
+      this.decisions.push(i);
+      this.step(i);
+    }
+    save() { return { v: SAVE_VERSION, setup: this.setup, decisions: this.decisions.slice() }; }
+    static load(s) {
+      if (!s || s.v !== SAVE_VERSION) throw new Error("Unsupported save");
+      const g = new Game(s.setup);
+      for (const d of s.decisions) g.answer(d);
+      return g;
+    }
+  }
+
+  /* ---------- What one player is allowed to know ---------- */
+
+  function viewFor(G, id) {
+    const me = G.players[id];
+    return {
+      me: id, role: me.role, hand: me.hand.map((c) => c.id), shots: G.shots, turn: G.turn,
+      hostile: G.hostile.map((r) => r.slice()),
+      deckCount: G.deck.length,
+      roleSet: ROLE_SETS[G.players.length],
+      players: G.players.map((p) => ({
+        id: p.id, char: p.char, hp: p.hp, maxHp: p.maxHp, alive: p.alive,
+        handCount: p.hand.length, table: p.table.map((c) => c.id),
+        role: p.revealed || p.id === id ? p.role : null,
+        dist: p.alive && me.alive && p.id !== id ? distance(G, me, p) : null
+      }))
+    };
+  }
+
+  /* ---------- AI: works only from viewFor() and its own decision request ---------- */
+
+  // How plausible it is for a role (row) to attack a role (column).
+  const LIKELY = {
+    sheriff:  { outlaw: 0.5,  renegade: 0.5,  deputy: 0.5 },
+    deputy:   { sheriff: 0.04, outlaw: 0.9, renegade: 0.7,  deputy: 0.35 },
+    outlaw:   { sheriff: 1,    outlaw: 0.25, renegade: 0.5, deputy: 0.6 },
+    renegade: { sheriff: 0.2,  outlaw: 0.65, renegade: 0.5, deputy: 0.5 }
+  };
+
+  // Probability of each role per player, over every assignment that fits the known roles.
+  function beliefs(view) {
+    const left = view.roleSet.slice(), unknown = [], role = view.players.map((p) => p.role);
+    for (const p of view.players) {
+      if (p.role) left.splice(left.indexOf(p.role), 1); else unknown.push(p.id);
+    }
+    const sum = view.players.map(() => ({ sheriff: 0, deputy: 0, outlaw: 0, renegade: 0 }));
+    let total = 0;
+    (function assign(k) {
+      if (k === unknown.length) {
+        let ll = 0;
+        for (let a = 0; a < role.length; a++) for (let b = 0; b < role.length; b++) {
+          const h = view.hostile[a][b];
+          if (h) ll += Math.min(h, 4) * Math.log(LIKELY[role[a]][role[b]] || 0.5);
+        }
+        const w = Math.exp(ll);
+        total += w;
+        role.forEach((r, i) => { sum[i][r] += w; });
+        return;
+      }
+      for (const r of new Set(left)) {
+        left.splice(left.indexOf(r), 1);
+        role[unknown[k]] = r;
+        assign(k + 1);
+        left.push(r);
+      }
+    })(0);
+    for (const s of sum) for (const r in s) s[r] /= total;
+    return sum;
+  }
+
+  // Positive: wants this player gone. Negative: wants them alive.
+  function enmity(view) {
+    const B = beliefs(view), alive = view.players.filter((p) => p.alive), me = view.me;
+    let outlaws = 0, deputies = 0;
+    for (const p of alive) if (p.id !== me) { outlaws += B[p.id].outlaw; deputies += B[p.id].deputy; }
+    return view.players.map((p) => {
+      const b = B[p.id];
+      if (p.id === me || !p.alive) return 0;
+      switch (view.role) {
+        case "sheriff": return b.outlaw + 0.7 * b.renegade - 1.2 * b.deputy;
+        case "deputy": return b.sheriff ? -1.5 : b.outlaw + 0.7 * b.renegade - b.deputy;
+        case "outlaw": return b.sheriff ? 1.1 : 0.6 * b.deputy + 0.3 * b.renegade - 0.9 * b.outlaw;
+        default: { // renegade: keep the sides level, sheriff last
+          if (b.sheriff) return alive.length === 2 ? 1.5 : -0.7;
+          const lawAhead = 1 + deputies > outlaws + 0.2;
+          return b.outlaw * (lawAhead ? 0.35 : 0.9) + b.deputy * (lawAhead ? 0.9 : 0.35);
+        }
+      }
+    });
+  }
+
+  function cardWorth(view, card, E) {
+    const me = view.players[view.me], t = card.type;
+    const copies = view.hand.filter((id) => CARDS[id].type === t && id !== card.id).length;
+    const own = (x) => me.table.some((id) => CARDS[id].type === x);
+    const wep = me.table.map((id) => TYPES[CARDS[id].type].range || 0).reduce((a, b) => Math.max(a, b), 0);
+    switch (t) {
+      case "tonic": return me.hp < me.maxHp ? 2.2 : 1.6;
+      case "dodge": return (me.hp <= 2 ? 1.9 : 1.3) - 0.2 * copies;
+      case "shot": return 1.15 - (me.char === "rapid" || own("pepper") ? 0 : 0.2 * copies);
+      case "train": return 2.5;
+      case "wagon": return 2;
+      case "steal": return 1.35;
+      case "wreck": return 1.25;
+      case "crossfire": return 1.4;
+      case "duel": case "stampede": case "lockup": return 1.1;
+      case "bale": case "horse": return own(t) ? 0.2 : 1.7;
+      case "scope": return own(t) ? 0.2 : 1.2;
+      case "doctor": return 0.8;
+      case "post": return 0.9;
+      case "keg": return 0.4;
+      default: { // weapons
+        const r = TYPES[t].range;
+        if (t === "pepper") return own(t) ? 0.1 : 0.9;
+        return r > wep ? 0.8 + 0.1 * r : 0.1;
+      }
+    }
+  }
+
+  function hitChance(t, heavy) {
+    let miss = 1 - Math.pow(0.8, t.handCount);
+    if (heavy) miss *= 0.4;
+    let p = 1 - miss;
+    if (t.table.some((id) => CARDS[id].type === "bale")) p *= 0.75;
+    if (t.char === "hay") p *= 0.75;
+    return p;
+  }
+
+  function scorePlay(view, o, E) {
+    const me = view.players[view.me];
+    if (o.kind === "end") return 0.08;
+    if (o.kind === "medic") return me.hp <= 2 && me.handCount >= 3 ? 0.7 : me.handCount > me.hp + 1 ? 0.6 : -1;
+    const t = o.target === undefined ? null : view.players[o.target], e = t ? E[t.id] : 0;
+    const foes = view.players.filter((p) => p.alive && p.id !== me.id);
+    const has = (type) => me.table.some((id) => CARDS[id].type === type);
+    const inHand = (type) => view.hand.filter((id) => CARDS[id].type === type).length;
+    // A sheriff on 1 health whom this player still needs alive: losing them loses the game.
+    const hurt = (p, chance) => p.role === "sheriff" && p.hp === 1 && E[p.id] < 0 ? -8 * chance : E[p.id] * chance * (p.hp === 1 ? 2 : 1 + 0.25 / p.hp);
+    const hostileOK = e > 0.12; // do not fire on a coin-flip guess
+    switch (o.as) {
+      case "train": return 5;
+      case "wagon": return 4.8;
+      case "post": return foes.length <= 3 ? 1 : 0.6;
+      case "tonic": return me.hp <= 2 ? 3 : 1.5;
+      case "doctor": {
+        let v = me.hp < me.maxHp ? 1 : 0;
+        for (const p of foes) if (p.hp < p.maxHp) v -= 0.5 * E[p.id];
+        return v;
+      }
+      case "shot": {
+        if (!hostileOK) return -1;
+        // Use a real Shoot before a Duck standing in for one.
+        const spare = CARDS[o.card].type === "dodge" ? (me.hp <= 2 ? -0.8 : -0.25) : 0;
+        return 0.3 + hurt(t, hitChance(t, me.char === "heavy")) + spare;
+      }
+      case "duel": {
+        if (!hostileOK) return -1;
+        const mine = inHand("shot") + (me.char === "swap" ? inHand("dodge") : 0);
+        const win = Math.min(0.95, 0.35 + 0.3 * mine - 0.06 * t.handCount + (t.handCount === 0 ? 0.6 : 0));
+        return hurt(t, win) - (1 - win) * (me.hp === 1 ? 3 : 1);
+      }
+      case "crossfire": case "stampede": {
+        let v = 0;
+        for (const p of foes) v += hurt(p, o.as === "crossfire" ? hitChance(p, false) : Math.pow(0.72, p.handCount));
+        return v;
+      }
+      case "lockup": return hostileOK ? 0.4 + e * 0.8 : -1;
+      case "steal": case "wreck": {
+        const gain = o.as === "steal" ? 0.45 : 0;
+        if (o.zone === "table") {
+          const type = CARDS[o.take].type;
+          if (type === "lockup") return (e < -0.3 ? -e : -1) + gain;
+          if (type === "keg") return -1;
+          const v = { bale: 1, horse: 1, scope: 0.8 }[type] || 0.35 + 0.12 * TYPES[type].range;
+          return hostileOK ? gain + e * v : -1;
+        }
+        return hostileOK ? gain + e * (t.handCount === 1 ? 0.9 : 0.7) : -1;
+      }
+      case "bale": case "horse": return 2.5;
+      case "scope": return 2;
+      case "keg": return me.hp >= 4 && view.role !== "deputy" ? 0.3 : -1;
+      default: { // weapons
+        const wep = me.table.map((id) => CARDS[id].type).find((x) => TYPES[x].range);
+        const reach = (r) => foes.filter((p) => p.dist <= r && E[p.id] > 0.12).reduce((s, p) => s + E[p.id], 0);
+        const worth = (x) => {
+          const r = x ? TYPES[x].range : 1;
+          return reach(r) + 0.06 * r + (x === "pepper" && me.char !== "rapid" ? 0.5 * Math.max(0, inHand("shot") - 1) : 0);
+        };
+        const gain = worth(o.as) - worth(wep);
+        return gain > 0.03 ? 2 + gain : -1;
+      }
+    }
+  }
+
+  // Returns the index of the chosen option. rs: random source { rng }, separate from the game's.
+  function decide(view, req, rs) {
+    const E = enmity(view), me = view.players[view.me];
+    const worth = (id) => cardWorth(view, CARDS[id], E);
+    const best = (f) => {
+      let bi = 0, bv = -Infinity;
+      req.options.forEach((o, i) => { const v = f(o) + rand(rs) * 0.06; if (v > bv) { bv = v; bi = i; } });
+      return bi;
+    };
+    switch (req.type) {
+      case "play": return best((o) => scorePlay(view, o, E));
+      case "respond": {
+        const ally = req.why === "duel" && E[req.by] < -0.5 && me.hp > 1;
+        return best((o) => o.kind === "pass" ? (ally ? 5 : -5) : (CARDS[o.card].type === req.want ? 1 : 0) - 0.1 * worth(o.card));
+      }
+      case "dying": return best((o) => o.kind === "pass" ? -5 : o.kind === "medic" ? 0 : 1);
+      case "discard": case "medicDiscard": case "putBack": return best((o) => -worth(o.card));
+      case "draft": return best((o) => worth(o.card));
+      case "flip": return best((o) => {
+        const c = CARDS[o.card];
+        return req.why === "keg" ? (isBlast(c) ? 0 : 1) : (isHeart(c) ? 1 : 0);
+      });
+      case "drawFrom": return best((o) =>
+        o.kind === "deck" ? 0.1 : o.kind === "discard" ? worth(o.card) - 1.25 : E[o.target]);
+      default: throw new Error("AI cannot answer: " + req.type);
+    }
+  }
+
+  function aiAnswer(game) {
+    const req = game.pending;
+    const rs = { rng: (game.setup.seed ^ 0x5bd1e995) + game.decisions.length * 7919 };
+    return decide(viewFor(game.G, req.player), req, rs);
+  }
+
+  globalThis.Gulch = {
+    TYPES, CHARS, ROLES, ROLE_SETS, CARDS, Game, viewFor, decide, aiAnswer, beliefs, enmity,
+    distance, range, unlimited, gear, living, playOptions, cardName, pip,
+    rules: { createState, turn, perform, damage, drawPhase, check, settle, winnerNow, GAME_OVER }
+  };
+})();
+</script>
+<script id="ui">
+(function () {
+  "use strict";
+  const X = globalThis.Gulch, { TYPES, CHARS, ROLES, ROLE_SETS, CARDS } = X;
+  const $ = (id) => document.getElementById(id);
+  const ME = 0, SAVE_KEY = "dusty-gulch-save", SPEED_KEY = "dusty-gulch-speed";
+
+  // 24x24 line icons, drawn with stroke unless a fill is given.
+  const GUN = (len) => `<path d="M${20 - len} 8h${len + 1}v3H11l-1 2H8l-2 6H3l2-8z" fill="currentColor"/>`;
+  const ICONS = {
+    shot: '<circle cx="12" cy="12" r="7"/><path d="M12 2v6M12 16v6M2 12h6M16 12h6"/>',
+    dodge: '<path d="M4 13h16M7 13c0-6 1-8 3-8 1 0 1 1 2 1s1-1 2-1c2 0 3 2 3 8"/><path d="M3 18h7M14 18h7"/>',
+    tonic: '<path d="M10 2h4v5l3 4v11H7V11l3-4z"/><path d="M12 13v6M9 16h6"/>',
+    steal: '<path d="M6 21v-6l-2-5 2-1 2 4V4h2v7V3h2v8V4h2v8-6h2v9l-2 6z"/>',
+    wreck: '<path d="M4 20l9-9M11 5l8 8 2-4-6-6z"/><path d="M4 4l3 3M3 10h3"/>',
+    duel: '<path d="M4 4l14 14M20 4L6 18M15 20l5-5M4 15l5 5"/>',
+    wagon: '<path d="M4 13c0-9 16-9 16 0z"/><circle cx="7" cy="18" r="3"/><circle cx="17" cy="18" r="3"/>',
+    train: '<path d="M4 17V9h9v8M13 17V5h7v12zM6 9V5h3v4"/><circle cx="7" cy="19" r="2"/><circle cx="16" cy="19" r="2"/>',
+    crossfire: '<path d="M12 12L3 3M12 12l9-9M12 12l-9 9M12 12l9 9M12 2v4M12 18v4M2 12h4M18 12h4"/>',
+    stampede: '<path d="M4 4c0 6 3 7 8 7s8-1 8-7M8 11l2 10h4l2-10"/><path d="M10 15h.1M14 15h.1"/>',
+    post: '<path d="M4 10v11h16V10M2 10l3-6h14l3 6zM10 21v-6h4v6"/>',
+    doctor: '<path d="M3 8h18v12H3zM9 8V4h6v4M12 11v6M9 14h6"/>',
+    lockup: '<path d="M4 3h16v18H4zM8 3v18M12 3v18M16 3v18"/>',
+    keg: '<path d="M6 8h12c2 4 2 9 0 13H6c-2-4-2-9 0-13zM5 12h14M5 17h14M12 8c0-4 3-2 4-6"/>',
+    bale: '<path d="M3 7h18v12H3zM8 7v12M16 7v12M3 13h5M16 11h5M10 11h4M10 15h4"/>',
+    scope: '<path d="M3 15l12-6 2 4-12 6zM15 8l5-3 2 5-5 3"/>',
+    horse: '<path d="M7 21c0-6-1-6-3-8l2-3c4-1 5-4 8-7l1 3c4 3 4 9 4 15M6 13l4-1M13 8h.1"/>',
+    pepper: '<path d="M10 6h11v6H11l-1 2H8l-2 6H3l2-9 5-5zM13 8h8M13 10h8"/>',
+    longpistol: GUN(11), carbine: '<path d="M2 15l4-4h16v2H11l-4 2-1 3H2z" fill="currentColor"/>',
+    repeater: '<path d="M2 15l4-4h16v2H11l-4 2-1 3H2z" fill="currentColor"/><path d="M9 14c0 3 4 3 4 0"/>',
+    buffalo: '<path d="M2 16l4-4h16v2H11l-4 2-1 3H2z" fill="currentColor"/><path d="M9 9h9M11 9v3M16 9v3"/>'
+  };
+  const svg = (t) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[t]}</svg>`;
+
+  let game = null, sel = null, info = "", timer = 0, lastHp = [], known = new Set(), shownLog = 0;
+
+  const myTurnToAnswer = () => game && game.pending && game.pending.player === ME;
+  const nameOf = (id) => id === ME ? "You" : game.G.players[id].name;
+  const logText = (e) => e.priv && e.priv.to.includes(ME) ? e.priv.text : e.text;
+
+  /* ---------- Rendering ---------- */
+
+  function cardHTML(id, cls, attrs) {
+    const c = CARDS[id], t = TYPES[c.type], red = c.suit === "H" || c.suit === "D";
+    const tag = attrs ? "button" : "div";
+    return `<${tag} class="card ${t.kind === "gear" ? "gearcard" : ""} ${cls || ""}" ${attrs || ""} title="${t.text}">` +
+      `<span class="nm">${t.name}</span>${svg(c.type)}<span class="pip ${red ? "red" : ""}">${X.pip(c)}</span></${tag}>`;
+  }
+
+  function seatHTML(p, slot, targets) {
+    const G = game.G, mine = p.id === ME, showRole = p.revealed || mine || G.over;
+    const me = G.players[ME];
+    const hp = `<span class="hp" aria-label="${p.hp} of ${p.maxHp} health">${"♥".repeat(p.hp)}<i>${"♥".repeat(p.maxHp - p.hp)}</i></span>`;
+    const facts = [`Cards ${p.hand.length}`, `Range ${X.range(p)}`];
+    if (!mine && p.alive && me.alive) facts.push(`Distance ${X.distance(G, me, p)}`);
+    const cls = ["seat", slot, G.turn === p.id && !G.over ? "turn" : "", p.alive ? "" : "out",
+      targets.has(p.id) ? "target" : "", lastHp[p.id] > p.hp ? "hit" : ""].join(" ");
+    const tag = mine ? "div" : "button";
+    return `<${tag} class="${cls}" ${mine ? "" : `data-seat="${p.id}"`}>` +
+      `<div class="who"><b>${p.name}${mine ? " (you)" : ""}</b><span class="role ${showRole ? p.role : ""}">${showRole ? ROLES[p.role].name : "Role hidden"}</span></div>` +
+      (p.alive ? `<div class="facts">${hp}${facts.map((f) => `<span>${f}</span>`).join("")}</div>` : `<div class="facts">Out</div>`) +
+      (mine ? `<div class="facts"><span>${CHARS[p.char].text}</span></div><div class="facts"><span>Goal: ${ROLES[p.role].goal}</span></div>` : "") +
+      `<div class="gear">${p.table.map((c) => `<span class="chip ${c.type === "lockup" || c.type === "keg" ? "bad" : ""}" title="${TYPES[c.type].text}">${TYPES[c.type].name}</span>`).join("")}</div></${tag}>`;
+  }
+
+  // Why a hand card cannot be used right now.
+  function whyNot(c) {
+    const G = game.G, p = G.players[ME], req = game.pending;
+    if (!req || req.player !== ME) return "Not your decision right now.";
+    if (req.type === "respond") return `Only a ${TYPES[req.want].name} helps here.`;
+    if (req.type === "dying") return "Only a Tonic can save you now.";
+    switch (c.type) {
+      case "dodge": case "shot":
+        if (c.type === "dodge" && p.char !== "swap") return "Only playable when you are shot at.";
+        return G.shots && !X.unlimited(p) ? "You already shot this turn." : "Nobody is within your weapon's range.";
+      case "tonic": return p.hp >= p.maxHp ? "You are at full health." : "Tonics do nothing once two players remain.";
+      case "doctor": return "Everyone is at full health.";
+      case "steal": return "Nobody at distance 1 has cards to take.";
+      case "wreck": return "Nobody has cards to lose.";
+      case "lockup": return "Nobody can be locked up right now.";
+      default: return `You already have a ${TYPES[c.type].name} in play.`;
+    }
+  }
+
+  const optionsFor = (id) => game.pending.options.map((o, i) => ({ ...o, i })).filter((o) => o.card === id);
+  const btn = (i, label, main) => `<button class="btn ${main ? "main" : ""}" data-opt="${i}">${label}</button>`;
+
+  function promptHTML() {
+    const G = game.G, req = game.pending;
+    const say = (a, b) => `<div class="say">${a}${b ? `<small>${b}</small>` : ""}</div>`;
+    if (!req) return say("Game over.", info);
+    if (req.player !== ME) {
+      const dead = !G.players[ME].alive;
+      return say(dead ? "You are out. The rest play on." : `${nameOf(req.player)} is deciding.`, info) +
+        (dead ? `<button class="btn main" data-act="finish">Skip to the result</button>` : "");
+    }
+    const at = (kind) => req.options.findIndex((o) => o.kind === kind);
+    const cardRow = () => `<div class="row">${req.options.map((o, i) => cardHTML(o.card, "small", `data-opt="${i}"`)).join("")}</div>`;
+    switch (req.type) {
+      case "play": {
+        const rest = (at("medic") >= 0 ? btn(at("medic"), "Discard 2, recover 1") : "") + btn(at("end"), "End turn", !sel);
+        if (!sel) return say("Your turn. Pick a card to play.", info) + rest;
+        const t = TYPES[CARDS[sel.card].type], opts = optionsFor(sel.card);
+        if (sel.target !== undefined) {
+          const label = (o) => o.zone === "hand" ? "Random hand card" : TYPES[CARDS[o.take].type].name;
+          return say(`${t.name} on ${nameOf(sel.target)}: which card?`) +
+            opts.filter((o) => o.target === sel.target).map((o) => btn(o.i, label(o), true)).join("") + `<button class="btn" data-act="cancel">Cancel</button>`;
+        }
+        if (opts[0].target === undefined) return say(t.name, t.text) + btn(opts[0].i, "Play", true) + `<button class="btn" data-act="cancel">Cancel</button>`;
+        return say(`${t.name}: pick a target.`, t.text) +
+          [...new Set(opts.map((o) => o.target))].map((id) => `<button class="btn main" data-seat="${id}">${nameOf(id)}</button>`).join("") + `<button class="btn" data-act="cancel">Cancel</button>`;
+      }
+      case "respond": {
+        const by = nameOf(req.by), want = TYPES[req.want].name;
+        const head = { shot: `${by} shoots at you.`, crossfire: `${by} opens a Crossfire.`, stampede: `${by} sets off a Stampede.`, duel: `Standoff with ${by}.` }[req.why];
+        return say(head, `Tap a highlighted card to use it as ${want}${req.need > 1 ? ` (${req.need} needed)` : ""}, or take 1 damage. ${info}`) + btn(at("pass"), "Take the hit");
+      }
+      case "dying": return say(`You are down. Recover ${req.needed} to survive.`, info || (at("card") >= 0 ? "Tap a Tonic to drink it." : "")) +
+        (at("medic") >= 0 ? btn(at("medic"), "Discard 2, recover 1", true) : "") + btn(at("pass"), "Give up");
+      case "discard": return say(`Discard ${req.left} more card${req.left > 1 ? "s" : ""}.`, "Your hand limit is your current health. Tap a card to discard it.");
+      case "medicDiscard": return say(`Pick ${req.left} card${req.left > 1 ? "s" : ""} to discard for 1 health.`);
+      case "draft": return say("Trading Post: take one card.") + cardRow();
+      case "putBack": return say("Pick the card to put back on the deck.", "You keep the other two.") + cardRow();
+      case "flip": return say("Pick which flip counts.", { keg: "2 to 9 of spades sets off the Powder Keg.", lockup: "A heart gets you out of the Lockup.", bale: "A heart blocks the shot." }[req.why]) + cardRow();
+      case "drawFrom": return say("Where does your first card come from?") +
+        req.options.map((o, i) => btn(i, o.kind === "deck" ? "Deck" : o.kind === "discard" ? `Discard pile: ${X.cardName(CARDS[o.card])}` : `${nameOf(o.target)} (${G.players[o.target].hand.length})`)).join("");
+    }
+    return "";
+  }
+
+  function render() {
+    const G = game.G, req = game.pending, n = G.players.length - 1, mine = myTurnToAnswer();
+    const targets = new Set();
+    if (sel && mine) optionsFor(sel.card).forEach((o) => { if (o.target !== undefined) targets.add(o.target); });
+    if (sel && sel.target !== undefined) { targets.clear(); targets.add(sel.target); }
+
+    const recent = G.log.slice(-5).map((e) => `<p class="l-${e.cls}">${logText(e)}</p>`).join("");
+    const top = G.discard[G.discard.length - 1];
+    $("table").className = "n" + n;
+    $("table").innerHTML = G.players.slice(1).map((p) => seatHTML(p, "s" + p.id, targets)).join("") +
+      `<div id="middle"><div class="piles"><div class="pile"><div class="back"></div>Deck ${G.deck.length}</div>` +
+      `<div class="pile">${top ? cardHTML(top.id, "small") : '<div class="card small" style="opacity:.15"></div>'}Discard</div></div><div id="recent">${recent}</div></div>`;
+    $("mine").innerHTML = seatHTML(G.players[ME], "", targets);
+    $("prompt").className = mine ? "live" : "";
+    $("prompt").innerHTML = promptHTML();
+
+    const usable = new Set(mine ? req.options.map((o) => o.card) : []);
+    const byHand = mine && ["play", "respond", "dying", "discard", "medicDiscard"].includes(req.type);
+    $("hand").innerHTML = G.players[ME].hand.map((c) => cardHTML(c.id,
+      [byHand && !usable.has(c.id) ? "no" : "", sel && sel.card === c.id ? "sel" : "", known.has(c.id) ? "" : "fresh"].join(" "),
+      `data-card="${c.id}"`)).join("");
+
+    if (G.log.length < shownLog) { $("log").innerHTML = ""; shownLog = 0; }
+    if (shownLog < G.log.length) {
+      $("log").insertAdjacentHTML("beforeend", G.log.slice(shownLog).map((e) => `<p class="l-${e.cls}">${logText(e)}</p>`).join(""));
+      shownLog = G.log.length;
+      $("log").scrollTop = $("log").scrollHeight;
+    }
+    known = new Set(G.players[ME].hand.map((c) => c.id));
+    lastHp = G.players.map((p) => p.hp);
+  }
+
+  /* ---------- Flow ---------- */
+
+  function store(key, value) {
+    try { localStorage.setItem(key, value); } catch (e) { /* storage blocked: play on without saves */ }
+  }
+  // Chromium can lose a recent localStorage write when a file:// page reloads, so this tab's
+  // history entry holds a second copy. Loading takes the newer of the two.
+  function saveGame() {
+    const s = { at: Date.now(), save: game.pending ? game.save() : null };
+    store(SAVE_KEY, JSON.stringify(s));
+    try { history.replaceState({ gulch: s }, ""); } catch (e) { /* localStorage copy remains */ }
+  }
+  function loadGame() {
+    let a = null;
+    try { a = JSON.parse(fetchStored(SAVE_KEY)); } catch (e) { /* unreadable: ignore */ }
+    const b = history.state && history.state.gulch;
+    const s = a && b ? (b.at >= a.at ? b : a) : a || b;
+    try { return s && s.save ? X.Game.load(s.save) : null; } catch (e) { return null; }
+  }
+  function fetchStored(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+
+  function answer(i) {
+    sel = null; info = "";
+    const before = game.G.log.length;
+    game.answer(i);
+    saveGame();
+    advance(game.G.log.length - before);
+  }
+
+  // Draw the table, then either wait for the human or schedule the next AI move.
+  function advance(news) {
+    clearTimeout(timer);
+    render();
+    if (!game.pending) { showEnd(); return; }
+    if (myTurnToAnswer() || document.querySelector("dialog[open]")) return;
+    const base = +$("speed").value;
+    timer = setTimeout(() => answer(X.aiAnswer(game)), news ? base * Math.min(2, 0.7 + 0.3 * news) : base * 0.5);
+  }
+
+  function begin(g) {
+    game = g; sel = null; info = ""; shownLog = 0; lastHp = []; known = new Set();
+    $("log").innerHTML = "";
+    saveGame();
+    advance(1);
+  }
+
+  function finish() {
+    clearTimeout(timer);
+    while (game.pending) game.answer(X.aiAnswer(game));
+    saveGame();
+    advance(0);
+  }
+
+  function showEnd() {
+    const G = game.G, mine = G.players[ME].role;
+    const won = G.winner === mine || (G.winner === "sheriff" && mine === "deputy");
+    const how = { sheriff: "The sheriff's side cleared the town.", outlaw: "The sheriff fell and the outlaws took the town.", renegade: "The renegade is the last one standing." }[G.winner];
+    $("endBody").innerHTML = `<h3>${won ? "You win" : "You lose"}</h3><p>${how}</p><table>` +
+      G.players.map((p) => `<tr><td>${p.name}${p.id === ME ? " (you)" : ""}</td><td>${ROLES[p.role].name}</td><td>${p.alive ? "Survived" : "Out"}</td></tr>`).join("") + "</table>";
+    if (!$("dlgEnd").open) $("dlgEnd").showModal();
+  }
+
+  /* ---------- Input ---------- */
+
+  function tapCard(id) {
+    const c = CARDS[id], t = TYPES[c.type];
+    if (!myTurnToAnswer() || !optionsFor(id).length) {
+      sel = null;
+      info = `<b>${t.name}:</b> ${t.text} <b>${whyNot(c)}</b>`;
+      render(); return;
+    }
+    const req = game.pending, opts = optionsFor(id);
+    if (req.type !== "play") { if (["respond", "dying", "discard", "medicDiscard"].includes(req.type)) answer(opts[0].i); return; }
+    if (sel && sel.card === id) { // second tap plays an untargeted card, otherwise cancels
+      if (opts[0].target === undefined) { answer(opts[0].i); return; }
+      sel = null;
+    } else sel = { card: id };
+    info = ""; render();
+  }
+
+  function tapSeat(id) {
+    if (sel && myTurnToAnswer()) {
+      const opts = optionsFor(sel.card).filter((o) => o.target === id);
+      if (opts.length === 1) { answer(opts[0].i); return; }
+      if (opts.length) { sel.target = id; render(); return; }
+    }
+    const p = game.G.players[id];
+    info = `<b>${p.name}:</b> ${CHARS[p.char].text} ` + p.table.map((c) => `<b>${TYPES[c.type].name}:</b> ${TYPES[c.type].text}`).join(" ");
+    render();
+  }
+
+  document.querySelector("main").addEventListener("click", (e) => {
+    const el = e.target.closest("[data-opt],[data-card],[data-seat],[data-act]");
+    if (!el || !game) return;
+    const d = el.dataset;
+    if (d.opt !== undefined) { if (myTurnToAnswer()) answer(+d.opt); }
+    else if (d.card !== undefined) tapCard(+d.card);
+    else if (d.seat !== undefined) tapSeat(+d.seat);
+    else if (d.act === "cancel") { sel = null; render(); }
+    else if (d.act === "finish") finish();
+  });
+
+  function roleChoices() {
+    const set = ROLE_SETS[$("optPlayers").value], now = $("optRole").value;
+    const ids = [...new Set(set)];
+    $("optRole").innerHTML = '<option value="random">Random</option>' + ids.map((r) => `<option value="${r}">${ROLES[r].name}</option>`).join("");
+    $("optRole").value = ids.includes(now) ? now : "random";
+    const count = (r) => set.filter((x) => x === r).length;
+    $("roleNote").textContent = `In this game: 1 sheriff, 1 renegade, ${count("outlaw")} outlaws` +
+      (count("deputy") ? `, ${count("deputy")} deput${count("deputy") > 1 ? "ies" : "y"}` : "") + ". Only the sheriff is known at the start.";
+  }
+  function openNew() { clearTimeout(timer); roleChoices(); $("btnBack").hidden = !game; $("dlgNew").showModal(); }
+
+  $("optPlayers").addEventListener("change", roleChoices);
+  $("btnNew").addEventListener("click", openNew);
+  $("btnBack").addEventListener("click", () => $("dlgNew").close());
+  $("btnStart").addEventListener("click", () => {
+    const setup = { players: +$("optPlayers").value, role: $("optRole").value, seed: Math.floor(Math.random() * 2147483647) };
+    game = null;
+    $("dlgNew").close();
+    begin(new X.Game(setup));
+  });
+  $("btnRules").addEventListener("click", () => { clearTimeout(timer); $("dlgRules").showModal(); });
+  $("btnCloseRules").addEventListener("click", () => $("dlgRules").close());
+  $("btnLook").addEventListener("click", () => $("dlgEnd").close());
+  $("btnAgain").addEventListener("click", () => { $("dlgEnd").close(); openNew(); });
+  // The AI pauses while a dialog is open.
+  $("dlgNew").addEventListener("cancel", (e) => { if (!game) e.preventDefault(); });
+  for (const id of ["dlgNew", "dlgRules"]) $(id).addEventListener("close", () => {
+    if (game && game.pending) advance(0); else if (!game && id === "dlgRules" && !$("dlgNew").open) openNew();
+  });
+  $("speed").addEventListener("change", () => { store(SPEED_KEY, $("speed").value); if (game && game.pending) advance(0); });
+
+  const list = (o) => "<dl>" + Object.values(o).map((x) => `<dt>${x.name}</dt><dd>${x.text || x.goal}</dd>`).join("") + "</dl>";
+  $("rulesBody").innerHTML = `<h3>Rules</h3>
+    <p>Everyone has a secret role, except the sheriff, who is known from the start. Work out who is on your side from who attacks whom.</p>
+    <h4>Roles</h4>${list(ROLES)}
+    <h4>Your turn</h4><p>Draw 2 cards, play any number of cards (one Shoot per turn), then discard down to your current health.</p>
+    <h4>Distance</h4><p>Distance is the number of seats to a player the short way round, skipping anyone who is out. Shoot needs a weapon whose range covers the distance. Without a weapon your range is 1.</p>
+    <h4>Going out</h4><p>At 0 health you are out unless you recover at once. Whoever takes out an outlaw draws 3 cards. A sheriff who takes out a deputy loses every card.</p>
+    <h4>Checks</h4><p>Some cards flip the top card of the deck and look at its suit and number, shown in the corner of every card.</p>
+    <h4>Cards</h4>${list(TYPES)}<h4>Characters</h4>${list(CHARS)}`;
+
+  const sp = fetchStored(SPEED_KEY);
+  $("speed").value = ["2200", "1200", "450"].includes(sp) ? sp : "1200";
+  const saved = loadGame();
+  if (saved && saved.pending) begin(saved); else openNew();
+})();
+</script>
+</body>
+</html>
